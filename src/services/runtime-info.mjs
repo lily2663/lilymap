@@ -136,17 +136,32 @@ export function resolveProvenance({ mode = UNKNOWN, embeddedBuildInfo = null, wo
 }
 
 /** 归一化工作区状态；任何取不到的值都写 unknown，不猜测。 */
-export function describeWorkspaceSource({ head, branch, dirty, scope = 'lilymap-admin' } = {}) {
+export function describeWorkspaceSource({ head, branch, dirty, scope = 'lilymap-admin', managedBlog = null } = {}) {
   const cleanHead = typeof head === 'string' && head.trim() ? head.trim() : UNKNOWN;
   const cleanBranch = typeof branch === 'string' && branch.trim() ? branch.trim() : UNKNOWN;
   const cleanDirty = dirty === true || dirty === false ? dirty : UNKNOWN;
-  return {
+
+  // 被管理的博客仓库状态单独一块，避免与"管理端源码"混为一谈。
+  // 背景（用户独立复核发现）：早期实现把博客 HEAD 标成 scope='lilymap-admin'，
+  // 等于用博客 SHA 冒充管理端来源（实测 admin 是 10ac5a4，接口却报博客的 d30d0a9）。
+  const cleanManaged = managedBlog && typeof managedBlog === 'object'
+    ? {
+      scope: typeof managedBlog.scope === 'string' ? managedBlog.scope : 'blog',
+      head: typeof managedBlog.head === 'string' && managedBlog.head.trim() ? managedBlog.head.trim() : UNKNOWN,
+      branch: typeof managedBlog.branch === 'string' && managedBlog.branch.trim() ? managedBlog.branch.trim() : UNKNOWN,
+      dirty: managedBlog.dirty === true || managedBlog.dirty === false ? managedBlog.dirty : UNKNOWN,
+    }
+    : null;
+
+  const result = {
     scope,
     head: cleanHead,
     branch: cleanBranch,
     dirty: cleanDirty,
     available: cleanHead !== UNKNOWN,
   };
+  if (cleanManaged) result.managedBlog = cleanManaged;
+  return result;
 }
 
 function buildErrorText(output) {

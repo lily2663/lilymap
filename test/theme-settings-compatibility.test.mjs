@@ -60,6 +60,8 @@ test('LilyMap settings and module saves preserve theme pagination, icons and wea
     };
     await patch({
       'params.avatar': '/assets/avatar.png', 'params.favicon': '',
+      'params.welcome.background': '/assets/day.webp',
+      'params.welcome.backgroundDark': '/assets/night.webm',
       'params.description': 'Fixture description', 'params.features.prefetch': false,
       'params.mobileHub.defaultModule': 'weather', 'params.mobileHub.rememberTab': true,
     });
@@ -75,6 +77,17 @@ test('LilyMap settings and module saves preserve theme pagination, icons and wea
       config: { title: 'Managed weather', latitude: 0, longitude: 12.5, unit: 'fahrenheit' },
     });
     const saved = await settings.readSettings();
+    const appearance = {
+      'params.welcome.background': '/assets/day.webp',
+      'params.welcome.backgroundDark': '/assets/night.webm',
+      'params.avatar': '/assets/avatar.png',
+    };
+    for (const [key, value] of Object.entries(appearance)) assert.equal(saved.values[key], value);
+    assert.equal((await patch(appearance)).changed, false, 'reapplying appearance is a no-op');
+    const beforeInvalid = await readFile(path.join(root, 'hugo.toml'), 'utf8');
+    await assert.rejects(patch({ 'params.welcome.background': 'javascript:alert(1)' }), /值无效/);
+    await assert.rejects(patch({ 'params.welcome.unknown': '/assets/day.webp' }), /未知设置字段/);
+    assert.equal(await readFile(path.join(root, 'hugo.toml'), 'utf8'), beforeInvalid);
     assert.equal(saved.values['params.customSetting'], 'preserve');
     assert.equal(saved.values['params.favicon'], '');
     // 第一次保存（1）+ home 布局（1）+ 两个模块配置（2）= 4 次重建。
@@ -91,6 +104,9 @@ test('LilyMap settings and module saves preserve theme pagination, icons and wea
     build(output);
     const home = await readFile(path.join(output, 'index.html'), 'utf8');
     const second = await readFile(path.join(output, 'page/2/index.html'), 'utf8');
+    assert.ok(home.includes('--watercolor-day:url(\'/assets/day.webp\')'));
+    assert.match(home, /data-night-background-kind="video"/);
+    assert.match(home, /class="site-background-video site-background-video--night" src="\/assets\/night.webm"/);
     assert.match(home, /data-post-total="3"/);
     assert.equal((home.match(/class="post-item"/g) || []).length, 2, 'manager page size controls the real paginator');
     assert.equal((second.match(/class="post-item"/g) || []).length, 1, 'manager total limit is applied before pagination');
@@ -116,6 +132,15 @@ test('LilyMap settings and module saves preserve theme pagination, icons and wea
     const explicit = await readFile(path.join(explicitOutput, 'index.html'), 'utf8');
     assert.match(explicit, /<link rel="icon" href="\/assets\/custom\.svg\?v=2">/);
     assert.equal((await settings.readSettings()).values['params.customSetting'], 'preserve');
+    await patch({ 'params.welcome.background': '', 'params.welcome.backgroundDark': '' });
+    const cleared = await settings.readSettings();
+    assert.equal(cleared.values['params.welcome.background'], '');
+    assert.equal(cleared.values['params.welcome.backgroundDark'], '');
+    const fallbackOutput = path.join(root, 'default-wallpapers');
+    build(fallbackOutput);
+    const fallback = await readFile(path.join(fallbackOutput, 'index.html'), 'utf8');
+    assert.ok(fallback.includes('--watercolor-day:url(\'/lily-epitaph/welcome-watercolor.jpg\')'));
+    assert.ok(fallback.includes('--watercolor-night:url(\'/lily-epitaph/night-watercolor.jpg\')'));
   } finally {
     assert.ok(path.basename(root).startsWith('lilymap-theme-settings-'));
     await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });

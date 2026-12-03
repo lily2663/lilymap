@@ -23,6 +23,7 @@ import { createLayoutModuleService } from './src/services/layout-module-service.
 import { createResourceService } from './src/services/resource-service.mjs';
 import { createImageOptimizationService } from './src/services/image-optimization-service.mjs';
 import { createRuntimeInfoService } from './src/services/runtime-info.mjs';
+import { readWorkspaceSource } from './src/services/workspace-source.mjs';
 import { readEmbeddedBuildInfo } from './src/domain/build-provenance.mjs';
 import { safeSlug } from './src/domain/slug.mjs';
 import YAML from 'yaml';
@@ -405,19 +406,7 @@ const runtimeInfo = createRuntimeInfoService({
     }
   },
   readEmbeddedBuildInfo,
-  async readWorkspaceSource() {
-    // 工作区状态取自磁盘仓库本身。取不到就返回空对象，由 runtime-info 降级为 unknown。
-    const [head, branch, changes] = await Promise.all([
-      git(['rev-parse', 'HEAD']),
-      git(['rev-parse', '--abbrev-ref', 'HEAD']),
-      gitChanges(),
-    ]);
-    return {
-      head: head.code === 0 ? head.stdout.trim() : '',
-      branch: branch.code === 0 ? branch.stdout.trim() : '',
-      dirty: Array.isArray(changes) ? changes.length > 0 : undefined,
-    };
-  },
+  readWorkspaceSource: () => readWorkspaceSource({ adminDir, git, gitChanges }),
   readBuildSnapshot: buildSnapshot,
   packed: isPacked,
   executablePath: isPacked ? process.execPath : '',
