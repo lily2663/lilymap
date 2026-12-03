@@ -12,8 +12,9 @@ import test from 'node:test';
 // 绝不默默当成通过。
 const themed = process.env.LILY_TEST_THEME_PATH;
 const hugo = process.env.LILY_TEST_HUGO_PATH;
+const postsAvailable = fs.existsSync(path.resolve(import.meta.dirname, '..', '..', '..', 'content', 'posts'));
 
-test('L2-01: description sources and text match the real theme output', { skip: !themed || !hugo }, () => {
+test('L2-01: description sources and text match the real theme output', { skip: !themed || !hugo ? 'theme or Hugo unavailable' : !postsAvailable ? 'blog articles unavailable in standalone checkout' : false }, () => {
   const result = spawnSync(process.execPath, [path.resolve('scripts/verify-description-parity.mjs')], {
     encoding: 'utf8',
     windowsHide: true,
