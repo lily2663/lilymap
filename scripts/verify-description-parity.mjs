@@ -28,10 +28,6 @@ if (!hugo || !theme) {
   console.error('缺少 LILY_TEST_HUGO_PATH 或 LILY_TEST_THEME_PATH；本脚本不做静默跳过。');
   process.exit(1);
 }
-if (!fs.existsSync(hugo)) {
-  console.error(`Hugo 不存在：${hugo}`);
-  process.exit(1);
-}
 if (!fs.existsSync(path.join(theme, 'theme.config.schema.json')) && !fs.existsSync(path.join(theme, 'theme-config.schema.json'))) {
   console.error(`主题目录无效（缺少 theme-config.schema.json）：${theme}`);
   process.exit(1);
