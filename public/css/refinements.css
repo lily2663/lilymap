@@ -853,3 +853,88 @@ button:disabled {
     transition-duration: 0.01ms !important;
   }
 }
+
+
+/* ---------- Universal Appearance 3-Column Studio & Settings Search/Jump Toolbar ---------- */
+.appearance-grid--compact {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+}
+.appearance-grid--compact .appr-preview {
+  height: 168px;
+}
+.appearance-grid--compact .appr-preview img,
+.appearance-grid--compact .appr-preview video {
+  height: 100%;
+  object-fit: cover;
+}
+.appr-import-details > summary {
+  cursor: pointer;
+  list-style: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.appr-import-details > summary::-webkit-details-marker { display: none; }
+
+.settings-toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  background: var(--bg, #fafaf8);
+  border: 1px solid var(--border, #e5e7eb);
+  border-radius: 10px;
+  padding: 12px 14px;
+  margin-bottom: 16px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.04);
+}
+.settings-filter {
+  flex: 1 1 260px;
+  padding: 8px 12px;
+  border-radius: 7px;
+  border: 1px solid var(--border, #d8dee4);
+  background: var(--panel, #fff);
+  color: inherit;
+  font-size: 13.5px;
+}
+.settings-toolbar__actions {
+  display: flex;
+  gap: 8px;
+}
+.settings-jump-pills {
+  width: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.settings-jump-pill {
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border, #d8dee4);
+  background: var(--panel, #fff);
+  color: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+.settings-jump-pill:hover {
+  border-color: var(--accent, #1f7a6e);
+  background: rgba(31, 122, 110, 0.08);
+}
+.settings-sec-count {
+  margin-left: auto;
+  font-size: 12px;
+  font-weight: 400;
+  opacity: 0.6;
+}
+@media (max-width: 1080px) {
+  .appearance-grid--compact { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 680px) {
+  .appearance-grid--compact { grid-template-columns: 1fr; }
+}

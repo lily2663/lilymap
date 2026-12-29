@@ -18,6 +18,8 @@ function controlValue(field, values) {
 // 如果 schema 里没有该字段，UI 只是不渲染它，绝不报错、绝不硬编码字段清单。
 // 渲染顺序、分组、标签、类型仍然全部来自 schema。
 const FIELD_HELP_OVERRIDES = {
+  'params.theme.allowLightMode': '关闭后全站默认锁定夜间模式并移除顶栏日夜切换按钮（日间配色与壁纸保留不删，随时可重新开启）。',
+  'params.theme.glassBlur': '关闭后采用零重绘透明液态玻璃，大幅提升页面滚动丝滑度；开启后会叠加实时毛玻璃模糊。',
   'params.shareImage': '站点默认分享图（1200×630 PNG/JPG）：未给文章单独设置 shareImage 时使用；留空则回退头像。',
   'params.rss.updated': '仅在 RSS 模板或摘要策略真实变更时手动更新一次（RFC3339，如 2026-10-29T01:00:00+08:00）；普通保存设置或重建站点不要改它。',
 };
@@ -178,21 +180,70 @@ export async function renderSettings({ page, bindCommon, refresh }) {
   const modes = data.fieldModes || {};
   const menusLocked = data.menusMode?.editable === false;
   const sections = schema.sections.map((section, index) =>
-    `<details ${index < 2 || section.id === 'mobileLayout' ? 'open' : ''}><summary>${esc(section.label || section.id || '设置')}</summary><div class="settings-grid">${section.fields.map((field) => settingField(field, data.values || {}, modes[field.path])).join('')}</div></details>`
+    `<details data-settings-sec="${esc(section.id || `sec-${index}`)}" ${index < 2 ? 'open' : ''}><summary>${esc(section.label || section.id || '设置')}<span class="settings-sec-count">${section.fields.length} 项</span></summary><div class="settings-grid">${section.fields.map((field) => settingField(field, data.values || {}, modes[field.path])).join('')}</div></details>`
+  ).join('');
+  const jumpPills = schema.sections.map((section, index) =>
+    `<button type="button" class="settings-jump-pill" data-jump-sec="${esc(section.id || `sec-${index}`)}">${esc(section.label || section.id || '设置')}</button>`
   ).join('');
   const syntaxWarning = data.valid === false && data.syntaxError
     ? `<div class="runtime-alert" role="alert"><span>!</span><div><b>hugo.toml 当前存在 TOML 语法错误（第 ${Number(data.syntaxError.line) || 0} 行第 ${Number(data.syntaxError.column) || 0} 列）</b><small>${esc(data.syntaxError.message)}。可视化保存会被拒绝，请先用“高级配置”修正原文。</small></div></div>`
     : '';
 
   $('#main').innerHTML =
-    page('博客设置', '模块化管理站点身份、视觉、阅读与交互；保存后由 Hugo 自动重建。') +
+    page(
+      '博客设置',
+      '全站通用配置中心：支持实时检索、按分组快速跳转与原子保存。',
+      '<button class="btn primary" id="save-settings-top" type="button">保存设置</button>',
+    ) +
     syntaxWarning +
+    `<div class="settings-toolbar"><input id="settings-filter" type="search" class="settings-filter" placeholder="搜索设置项名称或说明（如：日间、模糊、圆角、RSS、天气）…" autocomplete="off"><div class="settings-toolbar__actions"><button type="button" class="btn" id="settings-expand-all">展开全部</button><button type="button" class="btn" id="settings-collapse-all">收起全部</button></div><div class="settings-jump-pills">${jumpPills}<button type="button" class="settings-jump-pill" data-jump-sec="menus">导航菜单</button></div></div>` +
     `<div class="settings">${sections}
-      <details><summary>导航</summary><div id="menus"></div>${menusLocked ? `<p class="muted">当前 menus.main 使用了无法安全定位的写法（${esc(data.menusMode.reason || '未知')}），菜单编辑已停用，请用“高级配置”修改。</p>` : ''}
+      <details data-settings-sec="menus"><summary>导航菜单</summary><div id="menus"></div>${menusLocked ? `<p class="muted">当前 menus.main 使用了无法安全定位的写法（${esc(data.menusMode.reason || '未知')}），菜单编辑已停用，请用“高级配置”修改。</p>` : ''}
       <p><button class="btn" id="add-menu" type="button" ${menusLocked ? 'disabled' : ''}>添加菜单</button></p></details>
       <p><button class="btn primary" id="save-settings" type="button">保存设置</button></p>
-      <details><summary>高级配置：hugo.toml 原文</summary><label class="field"><textarea id="raw-settings">${esc(data.raw)}</textarea></label><p><button class="btn" id="save-raw-settings" type="button">保存原文</button></p></details>
+      <details data-settings-sec="raw"><summary>高级配置：hugo.toml 原文</summary><label class="field"><textarea id="raw-settings">${esc(data.raw)}</textarea></label><p><button class="btn" id="save-raw-settings" type="button">保存原文</button></p></details>
     </div>`;
+
+  // Bind universal filter, quick-jump, and expand/collapse controls (null-safe for headless unit test DOM)
+  const settingsRoot = document.querySelector?.('.settings');
+  const filterInput = $('#settings-filter');
+  if (settingsRoot && filterInput) {
+    filterInput.oninput = () => {
+      const q = filterInput.value.trim().toLowerCase();
+      settingsRoot.querySelectorAll('details[data-settings-sec]').forEach((sec) => {
+        if (sec.dataset.settingsSec === 'raw' || sec.dataset.settingsSec === 'menus') {
+          sec.hidden = Boolean(q) && !sec.textContent.toLowerCase().includes(q);
+          return;
+        }
+        const items = [...sec.querySelectorAll('.settings-grid > label')];
+        let matched = 0;
+        for (const item of items) {
+          const hit = !q || item.textContent.toLowerCase().includes(q);
+          item.hidden = !hit;
+          if (hit) matched++;
+        }
+        sec.hidden = Boolean(q) && matched === 0;
+        if (q && matched > 0) sec.open = true;
+      });
+    };
+  }
+  const btnExpand = $('#settings-expand-all');
+  const btnCollapse = $('#settings-collapse-all');
+  if (settingsRoot && btnExpand) btnExpand.onclick = () => settingsRoot.querySelectorAll('details').forEach((d) => { d.open = true; });
+  if (settingsRoot && btnCollapse) btnCollapse.onclick = () => settingsRoot.querySelectorAll('details').forEach((d) => { d.open = false; });
+  if (settingsRoot && document.querySelectorAll) {
+    document.querySelectorAll('[data-jump-sec]').forEach((btn) => {
+      btn.onclick = () => {
+        const target = settingsRoot.querySelector(`details[data-settings-sec="${btn.dataset.jumpSec}"]`);
+        if (!target) return;
+        target.hidden = false;
+        target.open = true;
+        target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      };
+    });
+  }
+  const topSave = $('#save-settings-top');
+  if (topSave) topSave.onclick = () => $('#save-settings')?.click();
 
   const menusScope = $('#menus');
   menusScope.innerHTML = (data.menus || []).map(menuMarkup).join('');

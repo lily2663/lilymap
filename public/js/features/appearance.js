@@ -183,9 +183,16 @@ export async function renderAppearance({ page, bindCommon }) {
   const files = fileResponse.files.filter((file) => file.publicPath && ['image', 'video'].includes(file.kind));
   const assets = files.map((file) => file.publicPath);
   const values = settingsResponse.values || {};
+  const schema = settingsResponse.schema || {};
   const optimizeUploads = values['params.performance.optimizeUploads'] !== false;
   const imageQuality = values['params.performance.imageQuality'] || 'high';
   const qualityNames = { compact: '轻量', high: '高清', ultra: '超清' };
+  const themeSection = (Array.isArray(schema.sections) ? schema.sections : []).find((s) => s && s.id === 'theme');
+  const quickFields = (themeSection?.fields || []).filter((f) => f && (f.type === 'boolean' || f.type === 'select'));
+  const quickValues = {};
+  for (const f of quickFields) {
+    quickValues[f.path] = Object.hasOwn(values, f.path) ? values[f.path] : f.default;
+  }
   const curW = values['params.welcome.background']
     || values['welcome.background']
     || values['welcome.bg']
@@ -199,7 +206,20 @@ export async function renderAppearance({ page, bindCommon }) {
     || values.avatar
     || assets.find((item) => /avatar|author|profile/i.test(item))
     || '';
-  state.appr = { files, curW, curN, curA, dirty: false };
+  state.appr = { files, curW, curN, curA, quickFields, quickValues: { ...quickValues }, dirty: false };
+
+  const renderQuickControl = (field) => {
+    const val = state.appr.quickValues[field.path];
+    if (field.type === 'boolean') {
+      return `<label class="switch"><span><b>${esc(field.label)}</b><p>${esc(field.help || field.path)}</p></span><input data-appr-quick="${esc(field.path)}" type="checkbox" ${val ? 'checked' : ''}></label>`;
+    }
+    const opts = (field.options || []).map((o) => {
+      const ov = typeof o === 'object' && o !== null ? o.value : o;
+      const ol = typeof o === 'object' && o !== null ? (o.label || o.value) : o;
+      return `<option value="${esc(String(ov))}" ${String(ov) === String(val) ? 'selected' : ''}>${esc(String(ol))}</option>`;
+    }).join('');
+    return `<label class="field"><span>${esc(field.label)}</span><select data-appr-quick="${esc(field.path)}">${opts}</select><small class="muted">${esc(field.help || '')}</small></label>`;
+  };
 
   const card = (id, label, caption) => {
     const key = id === 'welcome' ? 'curW' : id === 'night' ? 'curN' : 'curA';
@@ -207,18 +227,36 @@ export async function renderAppearance({ page, bindCommon }) {
     const accept = id === 'avatar'
       ? 'image/png,image/jpeg,image/webp,image/gif,image/avif'
       : 'image/png,image/jpeg,image/webp,image/gif,image/avif,video/mp4,video/webm,video/quicktime,.m4v,.mkv,.avi';
-    return `<article class="appearance-card"><header class="appearance-card__head"><div><b>${label}</b><small>${caption}</small></div><span class="appearance-card__type" data-media-type="${id}">${current ? (isVideoPath(current) ? '动态视频' : '静态图片') : '未设置'}</span></header><div class="appr-preview" data-target="${id}">${appearanceMediaMarkup(current)}<figcaption>${label}</figcaption></div><div class="appearance-card__body"><div class="appearance-card__actions"><label class="btn primary" for="appr-${id}">${current ? '更换媒体' : '选择媒体'}</label><span class="muted">${id === 'avatar' ? 'PNG / JPG / WebP / GIF / AVIF' : '图片或视频'}</span><input type="file" id="appr-${id}" accept="${accept}" hidden></div><code class="appearance-card__path" data-current="${id}" title="${esc(current || '未设置')}">${esc(current || '未设置')}</code></div></article>`;
+    return `<article class="appearance-card"><header class="appearance-card__head"><div><b>${label}</b><small>${caption}</small></div><span class="appearance-card__type" data-media-type="${id}">${current ? (isVideoPath(current) ? '动态视频' : '静态图片') : '未设置'}</span></header><div class="appr-preview" data-target="${id}">${appearanceMediaMarkup(current)}<figcaption>${label}</figcaption></div><div class="appearance-card__body"><div class="appearance-card__actions"><label class="btn primary" for="appr-${id}">${current ? '更换媒体' : '选择媒体'}</label><span class="muted">${id === 'avatar' ? '图片' : '图片/视频'}</span><input type="file" id="appr-${id}" accept="${accept}" hidden></div><code class="appearance-card__path" data-current="${id}" title="${esc(current || '未设置')}">${esc(current || '未设置')}</code></div></article>`;
   };
+
+  const quickSection = quickFields.length
+    ? `<section class="section"><div class="section-heading"><div><h2>主题外观快捷选项</h2><p class="muted">由当前主题 Schema 自动生成，与「博客设置」实时同步；更多配色与尺寸项请前往「博客设置」。</p></div></div><div class="settings-grid">${quickFields.map(renderQuickControl).join('')}</div></section>`
+    : '';
 
   $('#main').innerHTML =
     page(
       '外观',
-      '集中管理全站壁纸与头像；选择、预览、应用三步完成。',
+      '统一管理站点媒体（壁纸、头像）与当前主题的快捷外观开关。',
       '<button class="btn primary" id="appr-save" type="button">保存并应用</button>',
     ) +
-    `<div class="appearance-workflow" aria-label="外观设置流程"><div><i>1</i><span><b>选择</b><small>上传文件或粘贴路径</small></span></div><div><i>2</i><span><b>预览</b><small>确认日间与夜间效果</small></span></div><div><i>3</i><span><b>应用</b><small>一次保存到博客配置</small></span></div></div><div class="security-note"><span aria-hidden="true">${optimizeUploads ? '✓' : 'i'}</span><p><strong>${optimizeUploads ? `本机优化已开启 · 图片${qualityNames[imageQuality] || '高清'} / 视频 1080p` : '自动图片优化已关闭'}</strong>图片在浏览器本机压缩；视频由 FFmpeg 转为 H.264 MP4、30fps 并保留比例，所有处理均留在这台电脑。</p></div><section class="section"><div class="section-heading"><div><h2>主题背景</h2><p class="muted">欢迎页和博客内页共用下面这组日间/夜间媒体。</p></div></div><div class="appearance-grid">${card('welcome', '日间壁纸', '浅色主题')}${card('night', '夜间壁纸', '深色主题')}</div></section><section class="section feature-card"><div class="feature-card__intro"><span class="feature-card__icon" aria-hidden="true">⌁</span><div><h2>从本机路径快速导入</h2><p>适合视频和大文件：跳过浏览器上传，直接读取本机文件并生成网页版本。</p></div></div><div class="media-import"><label class="field"><span>文件完整路径</span><input id="media-local-path" spellcheck="false" placeholder="D:\\Wallpapers\\scene.mp4"><small class="muted">支持 PNG / JPG / WebP / GIF / AVIF / MP4 / WebM / MOV / M4V / MKV / AVI。</small></label><div><button class="btn primary" data-media-import="welcome">导入到日间</button> <button class="btn" data-media-import="night">导入到夜间</button></div><p class="media-import__state" id="media-import-state">导入完成后会先进入上方预览，最后点击“保存并应用”。</p></div></section><section class="section"><div class="section-heading"><div><h2>站点身份</h2><p class="muted">头像用于作者卡片和个人信息模块。</p></div></div><div class="appearance-avatar">${card('avatar', '作者头像', '侧边作者卡片')}</div></section>`;
+    `<div class="security-note"><span aria-hidden="true">${optimizeUploads ? '✓' : 'i'}</span><p><strong>${optimizeUploads ? `本地媒体优化已开启 · 图片${qualityNames[imageQuality] || '高清'} / 视频 1080p` : '自动图片优化已关闭'}</strong>所有压缩与转码均在本机完成；修改下方任意媒体或开关后，点击右上角「保存并应用」一次写入。</p></div>` +
+    `<section class="section"><div class="section-heading"><div><h2>背景与头像</h2><p class="muted">日间/夜间壁纸与侧栏作者头像同屏预览管理。</p></div></div><div class="appearance-grid appearance-grid--compact">${card('welcome', '日间壁纸', '浅色主题')}${card('night', '夜间壁纸', '深色主题')}${card('avatar', '作者头像', '身份卡片')}</div></section>` +
+    quickSection +
+    `<details class="section feature-card appr-import-details"><summary><strong>从本机路径快速导入大文件 / 视频</strong> <span class="muted">（跳过浏览器上传，直接读取本机文件并转码）</span></summary><div class="media-import" style="margin-top:12px"><label class="field"><span>文件完整路径</span><input id="media-local-path" spellcheck="false" placeholder="D:\\Wallpapers\\scene.mp4"><small class="muted">支持 PNG / JPG / WebP / GIF / AVIF / MP4 / WebM / MOV / M4V / MKV / AVI。</small></label><div><button class="btn primary" data-media-import="welcome">导入到日间</button> <button class="btn" data-media-import="night">导入到夜间</button> <button class="btn" data-media-import="avatar">导入到头像</button></div><p class="media-import__state" id="media-import-state">导入完成后会先进入上方预览，最后点击“保存并应用”。</p></div></details>`;
 
   bindCommon();
+  const markDirty = () => {
+    state.appr.dirty = true;
+    if ($('#appr-save')) $('#appr-save').textContent = '保存并应用 · 有修改';
+  };
+  document.querySelectorAll('[data-appr-quick]').forEach((input) => {
+    input.onchange = () => {
+      const path = input.dataset.apprQuick;
+      state.appr.quickValues[path] = input.type === 'checkbox' ? input.checked : input.value;
+      markDirty();
+    };
+  });
   $('#appr-welcome').onchange = (event) => uploadAsset(event, 'welcome');
   $('#appr-night').onchange = (event) => uploadAsset(event, 'night');
   $('#appr-avatar').onchange = (event) => uploadAsset(event, 'avatar');
@@ -235,6 +273,7 @@ export async function renderAppearance({ page, bindCommon }) {
       'params.welcome.background': appearance.curW,
       'params.welcome.backgroundDark': appearance.curN,
       'params.avatar': appearance.curA,
+      ...appearance.quickValues,
     };
     try {
       // 保存契约需要显式版本：缺版本会被服务器以 428 拒绝，避免并发覆盖。
@@ -250,9 +289,11 @@ export async function renderAppearance({ page, bindCommon }) {
         body: JSON.stringify(body),
       });
       if (!currentAppearance(appearance)) return;
+      const quickChanged = appearance.quickFields.some((f) => appearance.quickValues[f.path] !== values[f.path]);
       appearance.dirty = appearance.curW !== values['params.welcome.background']
         || appearance.curN !== values['params.welcome.backgroundDark']
-        || appearance.curA !== values['params.avatar'];
+        || appearance.curA !== values['params.avatar']
+        || quickChanged;
       button.textContent = appearance.dirty ? '保存并应用 · 有修改' : '已应用';
       setTimeout(() => {
         if (currentAppearance(appearance) && !appearance.dirty) button.textContent = '保存并应用';
