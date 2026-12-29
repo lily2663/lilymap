@@ -7,7 +7,7 @@
 // 顺序要求：本脚本必须在 write-exe-manifest.mjs 之后、write-root-exe-manifest.mjs 之前。
 // 为降低误用风险，这里先做一致性检查：若 dist 与 root 已不一致，说明需要复制；
 // 复制后立即再由 write-root-exe-manifest 生成清单。
-import { copyFile, readFile } from 'node:fs/promises';
+import { access, copyFile, readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
@@ -33,10 +33,12 @@ try {
 if (rootSha === distSha) {
   console.log('根目录 LilyMap.exe 已与 dist 一致，无需复制');
 } else {
-  // 根 EXE 是启动入口，覆盖前必须确认目标路径就是博客根目录
+  // 根 EXE 是启动入口，覆盖前必须确认目标路径是包含 hugo.toml 的博客根目录
   const normalizedRoot = blogRoot.split(path.sep).join('/');
-  if (!normalizedRoot.endsWith('/Desktop/blog')) {
-    console.error(`拒绝写入意外的路径: ${normalizedRoot}`);
+  try {
+    await access(path.join(blogRoot, 'hugo.toml'));
+  } catch {
+    console.error(`拒绝写入非博客根目录: ${normalizedRoot}（缺少 hugo.toml）`);
     process.exit(1);
   }
   await copyFile(distExe, rootExe);
