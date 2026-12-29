@@ -130,11 +130,8 @@ export function createImportFeature({ page, bindCommon, setView, refresh, openAr
 
   function render() {
     $('#main').innerHTML =
-      page(
-        '导入 Typora Markdown',
-        '拖入 .md 与其图片目录（可一起拖入整个文章文件夹），或点击下方按钮选择；正文保持原样。',
-      ) +
-      '<section id="drop" class="drop"><h2>拖入 Markdown / 文章目录 / 图片</h2><p>自动读取 Front Matter、识别图片引用并归位到 Page Bundle。</p><button class="btn primary" id="choose-md">选择 Markdown 与图片</button> <button class="btn" id="choose-folder">选择文章目录</button></section><div id="plan"></div>';
+      page('导入文章', '') +
+      '<section id="drop" class="drop"><h2>拖入 Markdown 或文章文件夹</h2><p>支持 .md 与本地图片目录自动归位</p><button class="btn primary" id="choose-md">选择文件</button> <button class="btn" id="choose-folder">选择文件夹</button></section><div id="plan"></div>';
 
     const drop = $('#drop');
     ['dragenter', 'dragover'].forEach((type) => drop.addEventListener(type, (event) => {

@@ -298,7 +298,8 @@ async function articleRecord(file, changes, siteShareContext = EMPTY_SITE_SHARE_
   //   shareImageSource    = 该图片来自哪一级回退（articleShare|cover|siteShare|avatar|none）。
   // 解析顺序与 themes/lily-epitaph/layouts/partials/seo/share-image.html 逐字对齐，
   // 受保护文章不采信文章级 shareImage/cover（只允许 siteShare/avatar）。
-  const share = resolveShareImage({ frontMatter, site: siteShareContext, section: 'posts' });
+  const section = relative.startsWith('content/posts/') ? 'posts' : '';
+  const share = resolveShareImage({ frontMatter, site: siteShareContext, section });
   return {
     path: relative,
     fileName: path.basename(file),
@@ -808,6 +809,10 @@ async function handleApi(req, res, url) {
 
 // 打包后 public 位于 exe 快照；源码模式从 tools/admin/public 读取。最后一个候选
 // 兼容旧版便携包，便于仍与源码项目放在一起的用户完成升级。
+function decodePath(value) {
+  try { return decodeURIComponent(value); }
+  catch { return null; }
+}
 const publicCandidates = [publicRoot, path.join(repoRoot, 'tools', 'admin', 'public')].filter(Boolean);
 const server = createServer(async (req, res) => {
   try {
@@ -815,19 +820,18 @@ const server = createServer(async (req, res) => {
     const url = new URL(req.url, 'http://127.0.0.1');
     if (url.pathname.startsWith('/api/')) return await handleApi(req, res, url);
     const requested = url.pathname === '/' ? 'index.html' : url.pathname.slice(1);
+    const decoded = decodePath(requested);
+    if (decoded === null) return fail(res, 400, '请求路径编码无效。');
     let target = null;
-    // Admin image previews: public site paths (/assets/..., /content/...,
-    // /<theme-name>/...) resolve against repo static/, theme static/ and the
-    // repo root so <img> tags render on the admin origin without a build.
     if (new RegExp(`^(assets|content|${themeName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})/`).test(requested)) {
       const previewRoots = [path.join(repoRoot, 'static'), path.join(themeRoot, 'static'), repoRoot];
       for (const root of previewRoots) {
-        const candidate = inside(root, decodeURIComponent(requested));
+        const candidate = inside(root, decoded);
         if (candidate && await exists(candidate) && !(await fs.stat(candidate)).isDirectory()) { target = candidate; break; }
       }
     }
     if (!target) for (const root of publicCandidates) {
-      const candidate = inside(root, decodeURIComponent(requested));
+      const candidate = inside(root, decoded);
       if (candidate && await exists(candidate)) { target = candidate; break; }
     }
     if (!target) return fail(res, 404, '文件不存在。');
@@ -877,7 +881,8 @@ const blogServer = createServer(async (req, res) => {
   try {
     const url = new URL(req.url, 'http://127.0.0.1');
     let requested = url.pathname === '/' ? 'index.html' : url.pathname.slice(1);
-    let target = inside(hugoPublicRoot, decodeURIComponent(requested));
+    const decoded = decodePath(requested);
+    let target = decoded !== null ? inside(hugoPublicRoot, decoded) : null;
     if (target && (await exists(target)) && (await fs.stat(target)).isDirectory()) target = path.join(target, 'index.html');
     if (!target || !(await exists(target))) {
       // 本地预览也应与生产静态站一致：未知路径显示主题的 404，而不是裸文本。

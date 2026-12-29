@@ -68,7 +68,7 @@ function page(title, sub, actions = "") {
   if (state.view === 'friends' && state.status && Number(state.status.apiVersion || 0) < 4) runtimeAlert = `<div class="runtime-alert" role="alert"><span>!</span><div><b>友链管理需要新版 LilyMap 后端</b><small>请关闭旧 LilyMap 进程，重新运行 npm run admin 后刷新页面。</small></div></div>`;
   if (state.view === 'profile' && state.status && Number(state.status.apiVersion || 0) < 5) runtimeAlert = `<div class="runtime-alert" role="alert"><span>!</span><div><b>个人资料管理需要新版 LilyMap 后端</b><small>请重启 LilyMap 后端并刷新页面。</small></div></div>`;
   if (state.view === 'resources' && state.status && Number(state.status.apiVersion || 0) < 7) runtimeAlert = `<div class="runtime-alert" role="alert"><span>!</span><div><b>图片优化需要新版 LilyMap 后端</b><small>请关闭旧 LilyMap 进程，重新启动后刷新页面。</small></div></div>`;
-  return `<header class="top"><div><span class="top-kicker">LilyMap Workspace</span><h1>${title}</h1><p>${sub}</p></div><div class="actions">${actions}<button class="btn icon" id="theme" type="button" title="切换明暗" aria-label="切换明暗主题">◐</button></div></header>${runtimeAlert}`;
+  return `<header class="top"><div><h1>${title}</h1>${sub ? `<p>${sub}</p>` : ''}</div><div class="actions">${actions}<button class="btn icon" id="theme" type="button" title="切换明暗" aria-label="切换明暗主题">◐</button></div></header>${runtimeAlert}`;
 }
 function bindCommon() {
   $("#theme")?.addEventListener("click", () => {
@@ -81,8 +81,11 @@ function overview() {
   let s = state.status || { changes: [] },
     lanUrl = s.blogLanUrl || s.preview?.lanUrl || "";
   $("#main").innerHTML =
-    page("概览", "今天只需要知道下一步要做什么。") +
-    studioOverview(state.posts, s, row);
+    page(
+      "概览",
+      "",
+      `<button class="btn primary" id="import-action" type="button">导入文章</button><button class="btn" id="open-blog" type="button">预览博客 ↗</button><button class="btn" data-go="publish" type="button">发布上线</button>`,
+    ) + studioOverview(state.posts, s, row);
   $("#import-action").onclick = showImporter;
   $("#open-blog").onclick = () =>
     window.open(
@@ -121,31 +124,33 @@ function bindRows() {
     .forEach((e) => (e.onclick = () => openArticle(e.dataset.path)));
 }
 function articles() {
-  let q = state.query || "",
-    list = state.posts.filter((p) =>
-      `${p.title} ${p.path} ${(p.tags || []).join(" ")}`
-        .toLowerCase()
-        .includes(q.toLowerCase()),
+  const renderList = () => {
+    const q = (state.query || "").toLowerCase();
+    const list = state.posts.filter((p) =>
+      (!state.onlyDraft || p.draft) &&
+      `${p.title} ${p.path} ${(p.tags || []).join(" ")}`.toLowerCase().includes(q),
     );
+    const box = $("#articles-list");
+    if (!box) return;
+    box.innerHTML = list.map(row).join("") || '<div class="empty">没有匹配文章。</div>';
+    bindRows();
+  };
   $("#main").innerHTML =
     page(
       "文章",
-      "管理文章属性与 Page Bundle；正文仍由 Typora 完成。",
+      "",
       `<button class="btn" id="new-page">新建页面</button><button class="btn primary" id="import-top">导入 Markdown</button>`,
     ) +
-    `<div class="toolbar"><input id="search" placeholder="标题、标签或文件名" value="${esc(q)}"><button class="btn" id="draft-filter">${state.onlyDraft ? "显示全部" : "仅草稿"}</button></div><div class="list">${
-      list
-        .filter((p) => !state.onlyDraft || p.draft)
-        .map(row)
-        .join("") || '<div class="empty">没有匹配文章。</div>'
-    }</div>`;
+    `<div class="toolbar"><input id="search" placeholder="标题、标签或文件名" value="${esc(state.query || "")}"><button class="btn" id="draft-filter">${state.onlyDraft ? "显示全部" : "仅草稿"}</button></div><div class="list" id="articles-list"></div>`;
+  renderList();
   $("#search").oninput = (e) => {
     state.query = e.target.value;
-    articles();
+    renderList();
   };
   $("#draft-filter").onclick = () => {
     state.onlyDraft = !state.onlyDraft;
-    articles();
+    $("#draft-filter").textContent = state.onlyDraft ? "显示全部" : "仅草稿";
+    renderList();
   };
   $("#import-top").onclick = showImporter;
   $('#new-page').onclick = async () => {
@@ -160,7 +165,6 @@ function articles() {
       await openArticle(result.path);
     } catch (error) { toast(error.message); }
   };
-  bindRows();
   bindCommon();
 }
 async function drawers() {
@@ -183,8 +187,8 @@ function renderDrawers() {
     return `<li><span>${esc(post?.title || `已失效：${postPath}`)}${post?.draft ? ' <i class="badge draft">草稿</i>' : ''}</span><span class="drawer-assigned__buttons"><button class="btn" type="button" data-drawer-up="${index}" aria-label="将此文章上移">↑</button><button class="btn" type="button" data-drawer-down="${index}" aria-label="将此文章下移">↓</button><button class="btn danger" type="button" data-drawer-remove="${index}" aria-label="从抽屉移除文章">×</button></span></li>`;
   }).join('') || '<li class="muted">尚未放入文章。</li>';
   const options = state.posts.filter((post) => post.path.startsWith('content/posts/') && !post.draft).map((post) => `<label class="drawer-article" data-drawer-search="${esc(`${post.title} ${post.path}`.toLowerCase())}"><input type="checkbox" data-drawer-post="${esc(post.path)}" ${selected?.posts.includes(post.path) ? 'checked' : ''}><span><strong>${esc(post.title)}</strong><small>${esc(post.path)}</small></span></label>`).join('');
-  $('#main').innerHTML = page('分类抽屉', '自由创建抽屉，手动挑选文章；一篇文章可放进多个抽屉，与标签互不影响。', `<button class="btn" id="drawer-preview" type="button">预览分类页 ↗</button><button class="btn primary" id="drawer-save" type="button" ${state.drawerDirty ? '' : 'disabled'}>保存更改</button>`) +
-    `<div class="drawer-workspace"><section class="drawer-panel"><h2>你的抽屉</h2><p>可以建立多个抽屉并调整顺序。删除抽屉不会删除文章。</p><button class="btn primary" id="drawer-add" type="button">＋ 新建抽屉</button><div class="drawer-cards">${cards || '<div class="empty">还没有抽屉，先创建一个吧。</div>'}</div></section><section class="drawer-panel drawer-editor">${selected ? `<div class="drawer-editor__head"><h2>编辑抽屉</h2><span class="muted">${esc(selected.id)}</span></div><label class="field"><span>抽屉名称</span><input id="drawer-title" type="text" maxlength="60" value="${esc(selected.title)}" placeholder="例如：CTF 笔记"></label><label class="field"><span>简短说明（可选）</span><textarea id="drawer-description" maxlength="200" placeholder="这个抽屉收纳什么？">${esc(selected.description)}</textarea></label><div class="drawer-editor__actions"><span class="drawer-save-hint">抽屉在博客分类页显示；文章顺序按下方列表。</span><span><button class="btn" id="drawer-move-up" type="button">抽屉上移</button> <button class="btn" id="drawer-move-down" type="button">下移</button> <button class="btn danger" id="drawer-delete" type="button">删除抽屉</button></span></div><div><h2>已放入 · ${selected.posts.length} 篇</h2><ul class="drawer-assigned">${assigned}</ul></div><div><h2>挑选文章</h2><p>勾选即可放入，取消勾选即从这个抽屉移除。草稿发布后才会出现在博客。</p><input class="drawer-article-search" id="drawer-article-search" type="search" placeholder="搜索标题或路径" aria-label="搜索可选文章" value="${esc(state.drawerQuery || '')}"><div class="drawer-article-list">${options}</div></div>` : '<h2>选择一个抽屉</h2><p>左侧新建抽屉后，就能为它挑选文章。</p>'}</section></div>`;
+  $('#main').innerHTML = page('分类抽屉', '', `<button class="btn" id="drawer-preview" type="button">预览分类页 ↗</button><button class="btn primary" id="drawer-save" type="button" ${state.drawerDirty ? '' : 'disabled'}>保存更改</button>`) +
+    `<div class="drawer-workspace"><section class="drawer-panel"><h2>抽屉列表</h2><button class="btn primary" id="drawer-add" type="button">＋ 新建抽屉</button><div class="drawer-cards">${cards || '<div class="empty">暂无抽屉</div>'}</div></section><section class="drawer-panel drawer-editor">${selected ? `<div class="drawer-editor__head"><h2>编辑抽屉</h2><span class="muted">${esc(selected.id)}</span></div><label class="field"><span>名称</span><input id="drawer-title" type="text" maxlength="60" value="${esc(selected.title)}" placeholder="例如：CTF 笔记"></label><label class="field"><span>说明（可选）</span><textarea id="drawer-description" maxlength="200" placeholder="简短说明">${esc(selected.description)}</textarea></label><div class="drawer-editor__actions"><span></span><span><button class="btn" id="drawer-move-up" type="button">上移</button> <button class="btn" id="drawer-move-down" type="button">下移</button> <button class="btn danger" id="drawer-delete" type="button">删除</button></span></div><div><h2>已放入 · ${selected.posts.length} 篇</h2><ul class="drawer-assigned">${assigned}</ul></div><div><h2>挑选文章</h2><input class="drawer-article-search" id="drawer-article-search" type="search" placeholder="搜索标题或路径" aria-label="搜索可选文章" value="${esc(state.drawerQuery || '')}"><div class="drawer-article-list">${options}</div></div>` : '<h2>选择一个抽屉</h2>'}</section></div>`;
   const articleList = document.querySelector('.drawer-article-list');
   if (articleList) {
     articleList.scrollTop = listScroll;
@@ -226,8 +230,8 @@ function renderFriends() {
   const data = state.friendsData;
   const entries = data.friends;
   const field = (index, key, label, placeholder, required = false) => `<label class="field"><span>${label}</span><input data-friend-index="${index}" data-friend-field="${key}" type="text" value="${esc(entries[index][key] || '')}" placeholder="${esc(placeholder)}" ${required ? 'required' : ''}></label>`;
-  $('#main').innerHTML = page('友链', '管理博客友链页的卡片，保存后会自动更新本地预览。', `<button class="btn" id="friend-preview" type="button">预览友链页 ↗</button><button class="btn primary" id="friend-save" type="button" ${state.friendsDirty ? '' : 'disabled'}>保存更改</button>`) +
-    `<section class="section"><div class="section-heading"><div><h2>朋友们</h2><p class="muted">按下方顺序显示。头像可填图片网址或本站 /assets/ 路径；留空时显示名称首字。</p></div><button class="btn primary" id="friend-add" type="button">＋ 添加友链</button></div><div class="friend-editor-list">${entries.map((entry, index) => `<div class="friend-editor-card"><div class="friend-editor-head"><strong>${esc(entry.name || `新友链 ${index + 1}`)}</strong><div class="friend-editor-actions"><button class="btn" type="button" data-friend-move="${index}" data-offset="-1" aria-label="将${esc(entry.name || '新友链')}上移" ${index === 0 ? 'disabled' : ''}>↑</button><button class="btn" type="button" data-friend-move="${index}" data-offset="1" aria-label="将${esc(entry.name || '新友链')}下移" ${index === entries.length - 1 ? 'disabled' : ''}>↓</button><button class="btn danger" type="button" data-friend-delete="${index}">删除</button></div></div><div class="friend-editor-fields">${field(index, 'name', '名称', '博客名称', true)}${field(index, 'url', '网站地址', 'https://example.com/', true)}${field(index, 'desc', '简介（可选）', '一句话介绍')}${field(index, 'avatar', '头像地址（可选）', 'https://example.com/avatar.png')}</div></div>`).join('') || '<div class="empty">还没有友链，点击「添加友链」开始。</div>'}</div></section>`;
+  $('#main').innerHTML = page('友链', '', `<button class="btn" id="friend-preview" type="button">预览友链页 ↗</button><button class="btn" id="friend-add" type="button">＋ 添加友链</button><button class="btn primary" id="friend-save" type="button" ${state.friendsDirty ? '' : 'disabled'}>保存更改</button>`) +
+    `<section class="section"><div class="friend-editor-list">${entries.map((entry, index) => `<div class="friend-editor-card"><div class="friend-editor-head"><strong>${esc(entry.name || `新友链 ${index + 1}`)}</strong><div class="friend-editor-actions"><button class="btn" type="button" data-friend-move="${index}" data-offset="-1" aria-label="将${esc(entry.name || '新友链')}上移" ${index === 0 ? 'disabled' : ''}>↑</button><button class="btn" type="button" data-friend-move="${index}" data-offset="1" aria-label="将${esc(entry.name || '新友链')}下移" ${index === entries.length - 1 ? 'disabled' : ''}>↓</button><button class="btn danger" type="button" data-friend-delete="${index}">删除</button></div></div><div class="friend-editor-fields">${field(index, 'name', '名称', '博客名称', true)}${field(index, 'url', '网站地址', 'https://example.com/', true)}${field(index, 'desc', '简介（可选）', '一句话介绍')}${field(index, 'avatar', '头像地址（可选）', '/assets/img/optimized/friends/xxx.png')}</div></div>`).join('') || '<div class="empty">暂无友链</div>'}</div></section>`;
   $('#friend-preview').onclick = () => window.open(`${state.status?.blogUrl || 'http://localhost:1414'}/links/`, '_blank', 'noopener');
   $('#friend-add').onclick = () => { entries.push({ name: '', url: '', desc: '', avatar: '' }); state.friendsDirty = true; renderFriends(); document.querySelector(`[data-friend-index="${entries.length - 1}"][data-friend-field="name"]`)?.focus(); };
   $('#friend-save').onclick = async () => {
@@ -263,8 +267,8 @@ async function profile() {
 }
 function renderProfile() {
   const data = state.profileData, item = data.profile;
-  $('#main').innerHTML = page('个人资料', '统一管理作者名、简介与社交链接；首页资料卡和关于页读取同一份内容。', `<button class="btn" id="profile-preview" type="button">预览关于页 ↗</button><button class="btn primary" id="profile-save" type="button" ${state.profileDirty ? '' : 'disabled'}>保存资料</button>`) +
-    `<section class="section friend-editor-card"><div class="friend-editor-fields"><label class="field"><span>作者名</span><input id="profile-author" maxlength="80" value="${esc(item.author)}" required></label><label class="field"><span>关于页标题</span><input id="profile-title" maxlength="80" value="${esc(item.aboutTitle)}" placeholder="关于本站"></label></div><label class="field" style="margin-top:12px"><span>简介（每行一段）</span><textarea id="profile-about" style="min-height:130px" placeholder="介绍一下自己">${esc((item.about || []).join('\n'))}</textarea></label></section><section class="section"><div class="section-heading"><div><h2>社交链接</h2><p class="muted">会显示在资料卡和关于页；支持网站与邮箱地址。</p></div><button class="btn primary" id="profile-add-link" type="button">＋ 添加链接</button></div><div class="friend-editor-list">${item.links.map((link, index) => `<div class="friend-editor-card"><div class="friend-editor-head"><strong>${esc(link.label || `链接 ${index + 1}`)}</strong><div class="friend-editor-actions"><button class="btn" data-profile-move="${index}" data-offset="-1" type="button" ${index === 0 ? 'disabled' : ''}>↑</button><button class="btn" data-profile-move="${index}" data-offset="1" type="button" ${index === item.links.length - 1 ? 'disabled' : ''}>↓</button><button class="btn danger" data-profile-delete="${index}" type="button">删除</button></div></div><div class="friend-editor-fields"><label class="field"><span>显示名称</span><input data-profile-index="${index}" data-profile-field="label" value="${esc(link.label)}" placeholder="GitHub"></label><label class="field"><span>地址</span><input data-profile-index="${index}" data-profile-field="url" value="${esc(link.url)}" placeholder="https://example.com/ 或 mailto:you@example.com"></label></div></div>`).join('') || '<div class="empty">还没有社交链接。</div>'}</div></section>`;
+  $('#main').innerHTML = page('个人资料', '', `<button class="btn" id="profile-preview" type="button">预览关于页 ↗</button><button class="btn primary" id="profile-save" type="button" ${state.profileDirty ? '' : 'disabled'}>保存资料</button>`) +
+    `<section class="section friend-editor-card"><div class="friend-editor-fields"><label class="field"><span>作者名</span><input id="profile-author" maxlength="80" value="${esc(item.author)}" required></label><label class="field"><span>关于页标题</span><input id="profile-title" maxlength="80" value="${esc(item.aboutTitle)}" placeholder="关于本站"></label></div><label class="field" style="margin-top:12px"><span>简介（每行一段）</span><textarea id="profile-about" style="min-height:110px" placeholder="介绍一下自己">${esc((item.about || []).join('\n'))}</textarea></label></section><section class="section"><div class="section-heading"><h2>社交链接</h2><button class="btn" id="profile-add-link" type="button">＋ 添加链接</button></div><div class="friend-editor-list">${item.links.map((link, index) => `<div class="friend-editor-card"><div class="friend-editor-head"><strong>${esc(link.label || `链接 ${index + 1}`)}</strong><div class="friend-editor-actions"><button class="btn" data-profile-move="${index}" data-offset="-1" type="button" ${index === 0 ? 'disabled' : ''}>↑</button><button class="btn" data-profile-move="${index}" data-offset="1" type="button" ${index === item.links.length - 1 ? 'disabled' : ''}>↓</button><button class="btn danger" data-profile-delete="${index}" type="button">删除</button></div></div><div class="friend-editor-fields"><label class="field"><span>显示名称</span><input data-profile-index="${index}" data-profile-field="label" value="${esc(link.label)}" placeholder="GitHub"></label><label class="field"><span>地址</span><input data-profile-index="${index}" data-profile-field="url" value="${esc(link.url)}" placeholder="https://example.com/ 或 mailto:you@example.com"></label></div></div>`).join('') || '<div class="empty">暂无链接</div>'}</div></section>`;
   const dirty = () => { state.profileDirty = true; $('#profile-save').disabled = false; };
   $('#profile-author').oninput = (event) => { item.author = event.target.value; dirty(); };
   $('#profile-title').oninput = (event) => { item.aboutTitle = event.target.value; dirty(); };
@@ -395,7 +399,7 @@ async function openArticle(path) {
       );
     }
     if (tab === "meta") {
-      for (const id of ['f-description', 'f-summary']) {
+      for (const id of ['f-description', 'f-summary', 'f-shareImage', 'f-cover']) {
         const input = document.querySelector(`#${id}`);
         if (input) input.addEventListener('input', refreshMetaHint);
       }
@@ -415,6 +419,7 @@ async function openArticle(path) {
             .filter(Boolean),
           description: $("#f-description") ? $("#f-description").value : undefined,
           summary: $("#f-summary") ? $("#f-summary").value : undefined,
+          shareImage: $("#f-shareImage") ? $("#f-shareImage").value : undefined,
           cover: $("#f-cover").value,
           draft: $("#f-draft").checked,
         };
@@ -478,7 +483,12 @@ async function openArticle(path) {
           );
           d.raw = $("#raw").value;
           d.version = r.version;
+          if (r.article) {
+            Object.assign(p, r.article);
+            metaBaseline = metaSnapshot(p);
+          }
           toast("源码已保存。");
+          await refresh();
         } catch (e) {
           toast(e.message);
         }
@@ -492,15 +502,18 @@ async function openArticle(path) {
         draw();
       }),
   );
-  $("#close").onclick = () => {
+  const closeDrawer = () => {
+    window.removeEventListener("keydown", onEsc);
     m.remove();
     w.remove();
   };
+  const onEsc = (e) => {
+    if (e.key === "Escape") closeDrawer();
+  };
+  window.addEventListener("keydown", onEsc);
+  $("#close").onclick = closeDrawer;
   m.onclick = (e) => {
-    if (e.target === m) {
-      m.remove();
-      w.remove();
-    }
+    if (e.target === m) closeDrawer();
   };
   $("#preview").onclick = () => {
     const base = (state.status && state.status.blogUrl) || 'http://localhost:1414/';
@@ -517,8 +530,7 @@ async function openArticle(path) {
     await api("/api/post?path=" + encodeURIComponent(p.path), {
       method: "DELETE",
     });
-    m.remove();
-    w.remove();
+    closeDrawer();
     toast("已移入回收区。");
     refresh();
   };
@@ -536,10 +548,10 @@ function version() {
   $("#main").innerHTML =
     page(
       "系统诊断",
-      "集中核对运行版本、路径映射、工作区与构建结果。",
-      `<a class="btn" href="/api/admin/export" download="lilymap-source.tar.gz">导出 LilyMap 源码包</a><button class="btn primary" id="build">重新构建</button>`,
+      "",
+      `<a class="btn" href="/api/admin/export" download="lilymap-source.tar.gz">导出源码包</a><button class="btn primary" id="build">重新构建</button>`,
     ) +
-    `<section class="section"><div class="status"><div><b>Repository</b><small>${esc(s.repoRoot)}</small></div><div><b>${esc(s.branch)}</b><small>当前分支</small></div><div><b>${s.changes.length} Changes</b><small>不会 Push / Pull</small></div><div><b>${s.mediaTools?.available ? "✓ FFmpeg" : "! FFmpeg"}</b><small>${s.mediaTools?.available ? `动态壁纸可用 · ${esc(s.mediaTools.version || "已检测")}` : "动态壁纸转换不可用"}</small></div></div></section><section class="section"><h2>路径映射</h2><div class="path-map">${pathRows}</div><p class="muted">唯一规则：文件写入 static/assets/...，配置和文章引用 /assets/...；assets/ 仅用于 Hugo 资源管线。</p></section><section class="section"><h2>工作区变更</h2><pre class="path">${esc(s.changes.map((x) => x.status.padEnd(3) + " " + x.path).join("\n") || "工作区干净。")}</pre></section>`;
+    `<section class="section"><div class="status"><div><b>仓库</b><small>${esc(s.repoRoot)}</small></div><div><b>${esc(s.branch)}</b><small>分支</small></div><div><b>${s.changes.length} 项变更</b><small>本地状态</small></div><div><b>${s.mediaTools?.available ? "✓ FFmpeg" : "! FFmpeg"}</b><small>${s.mediaTools?.available ? esc(s.mediaTools.version || "可用") : "未检测到"}</small></div></div></section><section class="section"><h2>路径映射</h2><div class="path-map">${pathRows}</div></section><section class="section"><h2>工作区变更</h2><pre class="path">${esc(s.changes.map((x) => x.status.padEnd(3) + " " + x.path).join("\n") || "工作区干净。")}</pre></section>`;
   $("#build").onclick = async () => {
     try {
       let r = await api("/api/build", { method: "POST", progressLabel: "正在重新构建博客" });
@@ -551,18 +563,19 @@ function version() {
   };
   bindCommon();
 }
-async function layouts() {
-  const d = await api("/api/layouts");
+async function layouts(forceReload = false) {
+  const d = !forceReload && state.lbrd?.data ? state.lbrd.data : await api("/api/layouts");
   if (!state.lbrd || !d.layouts.some((l) => l.name === state.lbrd.name))
     state.lbrd = { name: d.layouts[0].name, data: d };
+  else state.lbrd.data = d;
   let L = d.layouts.find((l) => l.name === state.lbrd.name);
   $("#main").innerHTML =
-    page("布局", "可视化组合首页与页面的模块槽位（Slot）。") +
-      `<div class="lbrd-top"><select id="lbrd-select">${d.layouts.map((l) => `<option value="${l.name}" ${l.name === L.name ? "selected" : ""}>${esc(l.parsed.title || l.name)} · ${l.name}</option>`).join("")}</select><button class="btn primary" id="lbrd-save">保存布局</button><button class="btn" id="lbrd-history">历史版本</button>${L.source === "site" ? '<button class="btn danger" id="lbrd-theme-default">恢复主题默认</button>' : ""}<button class="btn" id="lbrd-reset">放弃修改</button></div><p class="muted">${esc(L.parsed.description || "")} · 直接拖动左侧模块到模拟博客页，点击模块后在右侧改属性。</p><div class="lbrd-studio"><aside class="lbrd-palette">${renderPalette(L.parsed, d.modules)}</aside><section class="lbrd-device"><div class="lbrd-device-bar"><i class="lbrd-device-dot"></i><i class="lbrd-device-dot"></i><i class="lbrd-device-dot"></i><span>博客布局 · 画布预览</span></div><div class="lbrd-canvas">${renderSlots(L.parsed, d.modules)}</div></section><aside class="lbrd-inspector">${renderInspector(L.parsed, d.modules)}</aside></div>`;
-  state.lbrd.data = d;
+    page("页面布局", "") +
+      `<div class="lbrd-top"><select id="lbrd-select">${d.layouts.map((l) => `<option value="${l.name}" ${l.name === L.name ? "selected" : ""}>${esc(l.parsed.title || l.name)} · ${l.name}</option>`).join("")}</select><button class="btn primary" id="lbrd-save">保存布局</button><button class="btn" id="lbrd-history">历史版本</button>${L.source === "site" ? '<button class="btn danger" id="lbrd-theme-default">恢复默认</button>' : ""}<button class="btn" id="lbrd-reset">放弃修改</button></div><div class="lbrd-studio"><aside class="lbrd-palette">${renderPalette(L.parsed, d.modules)}</aside><section class="lbrd-device"><div class="lbrd-device-bar"><i class="lbrd-device-dot"></i><i class="lbrd-device-dot"></i><i class="lbrd-device-dot"></i><span>${esc(L.parsed.title || L.name)}</span></div><div class="lbrd-canvas">${renderSlots(L.parsed, d.modules)}</div></section><aside class="lbrd-inspector">${renderInspector(L.parsed, d.modules)}</aside></div>`;
   bindCommon();
   $("#lbrd-select").onchange = (e) => {
     state.lbrd.name = e.target.value;
+    state.lbrd.selected = null;
     layouts();
   };
   $("#lbrd-save").onclick = async () => {
@@ -576,7 +589,9 @@ async function layouts() {
           ).parsed,
         }),
       });
+      state.lbrd.data = null;
       toast("布局已保存；博客已实时重建，可从历史版本恢复。");
+      await layouts(true);
     } catch (e) {
       toast(e.message);
     }

@@ -129,3 +129,47 @@ test('safe metadata redirects refuse an unapproved target before making the seco
   );
   assert.equal(calls, 1);
 });
+
+test('safe metadata redirects can opt in to upgrading http redirects to https within allowed hosts', async () => {
+  const calls = [];
+  const adapter = createNetworkAdapter({
+    fetchImpl: async (url) => {
+      calls.push(String(url));
+      if (String(url).includes('music.163.com')) {
+        return {
+          status: 302,
+          ok: false,
+          url: String(url),
+          headers: headers({ location: 'http://m701.music.126.net/file.mp3' }),
+          body: null,
+          redirected: false,
+        };
+      }
+      return {
+        status: 206,
+        ok: true,
+        url: String(url),
+        headers: headers({ 'content-type': 'audio/mpeg' }),
+        body: null,
+        redirected: false,
+      };
+    },
+  });
+
+  await assert.rejects(
+    () => adapter.requestMetadataFollowing('https://music.163.com/song', {
+      allowedHosts: ['music.163.com'],
+      allowHostname: (host) => /^[a-z0-9.-]+\.music\.126\.net$/.test(host),
+    }),
+    (error) => error.code === 'UNSAFE_PROTOCOL',
+  );
+
+  calls.length = 0;
+  const result = await adapter.requestMetadataFollowing('https://music.163.com/song', {
+    allowedHosts: ['music.163.com'],
+    allowHostname: (host) => /^[a-z0-9.-]+\.music\.126\.net$/.test(host),
+    upgradeHttpToHttps: true,
+  });
+  assert.equal(result.status, 206);
+  assert.deepEqual(calls, ['https://music.163.com/song', 'https://m701.music.126.net/file.mp3']);
+});

@@ -231,19 +231,18 @@ export async function renderAppearance({ page, bindCommon }) {
   };
 
   const quickSection = quickFields.length
-    ? `<section class="section"><div class="section-heading"><div><h2>主题外观快捷选项</h2><p class="muted">由当前主题 Schema 自动生成，与「博客设置」实时同步；更多配色与尺寸项请前往「博客设置」。</p></div></div><div class="settings-grid">${quickFields.map(renderQuickControl).join('')}</div></section>`
+    ? `<section class="section"><div class="section-heading"><h2>外观开关</h2></div><div class="settings-grid">${quickFields.map(renderQuickControl).join('')}</div></section>`
     : '';
 
   $('#main').innerHTML =
     page(
       '外观',
-      '统一管理站点媒体（壁纸、头像）与当前主题的快捷外观开关。',
+      '',
       '<button class="btn primary" id="appr-save" type="button">保存并应用</button>',
     ) +
-    `<div class="security-note"><span aria-hidden="true">${optimizeUploads ? '✓' : 'i'}</span><p><strong>${optimizeUploads ? `本地媒体优化已开启 · 图片${qualityNames[imageQuality] || '高清'} / 视频 1080p` : '自动图片优化已关闭'}</strong>所有压缩与转码均在本机完成；修改下方任意媒体或开关后，点击右上角「保存并应用」一次写入。</p></div>` +
-    `<section class="section"><div class="section-heading"><div><h2>背景与头像</h2><p class="muted">日间/夜间壁纸与侧栏作者头像同屏预览管理。</p></div></div><div class="appearance-grid appearance-grid--compact">${card('welcome', '日间壁纸', '浅色主题')}${card('night', '夜间壁纸', '深色主题')}${card('avatar', '作者头像', '身份卡片')}</div></section>` +
+    `<section class="section"><div class="section-heading"><h2>壁纸与头像</h2></div><div class="appearance-grid appearance-grid--compact">${card('welcome', '日间壁纸', '浅色')}${card('night', '夜间壁纸', '深色')}${card('avatar', '作者头像', '头像')}</div></section>` +
     quickSection +
-    `<details class="section feature-card appr-import-details"><summary><strong>从本机路径快速导入大文件 / 视频</strong> <span class="muted">（跳过浏览器上传，直接读取本机文件并转码）</span></summary><div class="media-import" style="margin-top:12px"><label class="field"><span>文件完整路径</span><input id="media-local-path" spellcheck="false" placeholder="D:\\Wallpapers\\scene.mp4"><small class="muted">支持 PNG / JPG / WebP / GIF / AVIF / MP4 / WebM / MOV / M4V / MKV / AVI。</small></label><div><button class="btn primary" data-media-import="welcome">导入到日间</button> <button class="btn" data-media-import="night">导入到夜间</button> <button class="btn" data-media-import="avatar">导入到头像</button></div><p class="media-import__state" id="media-import-state">导入完成后会先进入上方预览，最后点击“保存并应用”。</p></div></details>`;
+    `<details class="section feature-card appr-import-details"><summary><strong>从本机路径导入大文件 / 视频</strong></summary><div class="media-import" style="margin-top:12px"><label class="field"><span>文件路径</span><input id="media-local-path" spellcheck="false" placeholder="D:\\Wallpapers\\scene.mp4"></label><div><button class="btn primary" data-media-import="welcome">导入到日间</button> <button class="btn" data-media-import="night">导入到夜间</button> <button class="btn" data-media-import="avatar">导入到头像</button></div><p class="media-import__state" id="media-import-state"></p></div></details>`;
 
   bindCommon();
   const markDirty = () => {

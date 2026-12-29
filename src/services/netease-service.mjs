@@ -256,6 +256,7 @@ export function createNeteaseService({
           {
             allowedHosts: ['music.163.com'],
             allowHostname: (host) => /^[a-z0-9.-]+\.music\.126\.net$/.test(host),
+            upgradeHttpToHttps: true,
             timeoutMs: 10_000,
           },
         );

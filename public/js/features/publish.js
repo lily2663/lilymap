@@ -20,13 +20,17 @@ export async function renderPublish({ page, bindCommon }) {
     return `<div><b class="${className}">${label}</b><small>${on ? '已就绪' : value === false ? '未就绪' : value}</small></div>`;
   };
 
+  const tokenUpdated = s.tokenUpdatedAt ? new Date(s.tokenUpdatedAt).toLocaleString('zh-CN') : '';
   $('#main').innerHTML =
     page(
-      '发布',
-      '把 Hugo 源码推送到选定的 GitHub 仓库，触发仓库中的构建工作流。',
+      '发布上线',
+      '',
       '<button class="btn" id="pub-refresh">刷新状态</button>',
     ) +
-    `<div class="publish-setup"><section class="section"><span class="publish-step">01 / DESTINATION</span><h2>发布目标</h2><p class="muted">选择你有写入权限的 GitHub 仓库；仓库中还需配置适用的构建工作流。</p><label class="field"><span>GitHub 仓库地址</span><input id="pub-target" value="${esc(s.allowedRemote)}" placeholder="https://github.com/owner/repo.git" autocomplete="off" spellcheck="false"></label><p><button class="btn" id="pub-target-save" type="button">保存发布目标</button></p></section><section class="section"><span class="publish-step">02 / CREDENTIAL</span><h2>认证令牌</h2><p class="muted">只写入本机忽略的 .token 文件，不会回显、导出或提交到 Git。更换时输入新令牌即可。</p><label class="field"><span>GitHub Token · ${s.tokenPresent ? '已配置' : '未配置'}</span><input id="pub-token" type="password" autocomplete="new-password" spellcheck="false" placeholder="粘贴新的 token（留空表示不更改）"></label><p><button class="btn" id="pub-token-save" type="button">保存认证令牌</button></p></section></div><section class="section"><span class="publish-step">03 / READINESS</span><h2>部署前置检查</h2><div class="status">${card(ok, '整体就绪')}${card(s.remoteOk, '目标仓库 ' + esc(s.allowedRemote))}${card(s.tokenPresent, '认证 token')}${card(s.systemProxyDetected ? '已接入' : '直连', 'GitHub 网络')}${card(s.workflowPresent, 'Actions Workflow')}${card('分支 ' + esc(s.branch), '当前分支')}${card(chg + ' 处变更', '工作区')}</div></section><section class="section"><h2>本次推送内容</h2><pre class="path">${esc(s.changes.map((x) => x.status.padEnd(3) + ' ' + x.path).join('\n') || '（工作区干净，无新增变更）')}</pre></section><section class="section"><span class="publish-step">04 / DEPLOY</span><h2>发布操作</h2><p class="muted">提交信息可选；留空使用默认信息。普通发布会先同步远程 main；强制替换只用于你明确要覆盖目标仓库时。</p><label class="field"><span>提交信息</span><input id="pub-msg" placeholder="e.g. chore: publish blog updates"></label><p><button class="btn primary" id="pub-go">发布</button> <button class="btn danger" id="pub-force">⚠ 首次上线（强制替换）</button></p><div class="publish-progress" id="pub-progress" role="status" aria-live="polite" aria-atomic="true" hidden><div class="publish-progress__head"><b id="pub-stage">正在准备发布</b><span id="pub-percent">0%</span></div><div class="publish-progress__track" id="pub-track" role="progressbar" aria-label="发布进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i class="publish-progress__bar" id="pub-bar"></i></div><p id="pub-detail">正在连接发布服务…</p></div><p class="muted">发布会自动沿用 Windows 系统代理，并推送到上方选定的仓库。</p></section>`;
+    `<section class="section"><div class="status">${card(ok, '状态')}${card(s.remoteOk, esc(s.allowedRemote.replace(/^https:\/\/github\.com\//, '')))}${card(s.tokenPresent, 'Token')}${card(s.systemProxyDetected ? '代理' : '直连', '网络')}${card(s.workflowPresent, 'Actions')}${card(esc(s.branch), '分支')}${card(chg + ' 项', '变更')}</div></section>` +
+    `<section class="section"><h2>发布</h2><label class="field"><span>提交信息（可选）</span><input id="pub-msg" placeholder="chore: publish blog updates"></label><p><button class="btn primary" id="pub-go">发布</button> <button class="btn danger" id="pub-force">强制替换</button></p><div class="publish-progress" id="pub-progress" role="status" aria-live="polite" aria-atomic="true" hidden><div class="publish-progress__head"><b id="pub-stage">正在准备发布</b><span id="pub-percent">0%</span></div><div class="publish-progress__track" id="pub-track" role="progressbar" aria-label="发布进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i class="publish-progress__bar" id="pub-bar"></i></div><p id="pub-detail">正在连接发布服务…</p></div></section>` +
+    `<section class="section"><h2>待推送变更</h2><pre class="path">${esc(s.changes.map((x) => x.status.padEnd(3) + ' ' + x.path).join('\n') || '工作区干净')}</pre></section>` +
+    `<div class="publish-setup"><section class="section feature-card"><div class="token-card__head"><h2>令牌管理</h2><span class="state-chip ${s.tokenPresent ? 'state-chip--ok' : ''}">${s.tokenPresent ? `已配置${tokenUpdated ? ` · ${esc(tokenUpdated)}` : ''}` : '未配置'}</span></div><label class="field"><span>GitHub Token</span><div class="token-input-row"><input id="pub-token" type="password" autocomplete="new-password" spellcheck="false" placeholder="粘贴新令牌（保存至本机 .token，不入库）"><button class="btn" id="pub-token-eye" type="button">显示</button></div></label><div class="token-actions"><button class="btn primary" id="pub-token-save" type="button">保存令牌</button><button class="btn" id="pub-token-verify" type="button" ${s.tokenPresent ? '' : 'disabled'}>测试连通</button><button class="btn danger" id="pub-token-delete" type="button" ${s.tokenPresent ? '' : 'disabled'}>清除令牌</button></div><p class="token-verify-result" id="pub-token-status" role="status" aria-live="polite"></p></section><section class="section feature-card"><div class="token-card__head"><h2>仓库目标</h2></div><label class="field"><span>GitHub 仓库地址</span><input id="pub-target" value="${esc(s.allowedRemote)}" placeholder="https://github.com/owner/repo.git" autocomplete="off" spellcheck="false"></label><label class="field"><span>目标分支</span><input id="pub-branch" value="${esc(s.allowedBranch || 'main')}" autocomplete="off" spellcheck="false" placeholder="main"></label><div class="token-actions"><button class="btn" id="pub-target-save" type="button">保存目标</button></div></section></div>`;
 
   bindCommon();
   $('#pub-refresh').onclick = async () => {
@@ -36,10 +40,6 @@ export async function renderPublish({ page, bindCommon }) {
     catch (error) { if (state.view === 'publish') toast(error.message); }
     finally { button.disabled = false; }
   };
-  $('#pub-target').closest('.section').querySelector('label.field').insertAdjacentHTML(
-    'afterend',
-    `<label class="field"><span>目标分支</span><input id="pub-branch" value="${esc(s.allowedBranch || 'main')}" autocomplete="off" spellcheck="false" placeholder="main"></label>`,
-  );
 
   $('#pub-target-save').onclick = async () => {
     const remote = $('#pub-target').value.trim();
@@ -70,6 +70,59 @@ export async function renderPublish({ page, bindCommon }) {
     }
   };
 
+  const tokenEye = $('#pub-token-eye');
+  if (tokenEye) {
+    tokenEye.onclick = () => {
+      const input = $('#pub-token');
+      if (!input) return;
+      const show = input.type === 'password';
+      input.type = show ? 'text' : 'password';
+      tokenEye.textContent = show ? '隐藏' : '显示';
+    };
+  }
+
+  const tokenVerify = $('#pub-token-verify');
+  if (tokenVerify) {
+    tokenVerify.onclick = async () => {
+      const out = $('#pub-token-status');
+      tokenVerify.disabled = true;
+      tokenVerify.textContent = '检测中…';
+      if (out) { out.className = 'token-verify-result'; out.textContent = '正在连接 GitHub 验证令牌…'; }
+      try {
+        const res = await api('/api/publish/token/verify', { method: 'POST' });
+        if (!mounted()) return;
+        if (out) {
+          out.className = `token-verify-result ${res.valid ? 'is-ok' : 'is-err'}`;
+          out.textContent = res.valid ? `✓ ${res.message}` : `✕ ${res.message}`;
+        }
+        toast(res.valid ? res.message : `验证失败：${res.message}`);
+      } catch (error) {
+        if (!mounted()) return;
+        if (out) { out.className = 'token-verify-result is-err'; out.textContent = `✕ ${error.message}`; }
+        toast(error.message);
+      } finally {
+        if (mounted()) {
+          tokenVerify.disabled = false;
+          tokenVerify.textContent = '测试连通';
+        }
+      }
+    };
+  }
+
+  const tokenDelete = $('#pub-token-delete');
+  if (tokenDelete) {
+    tokenDelete.onclick = async () => {
+      if (!confirm('确定清除本机保存的 GitHub Token（.token）？')) return;
+      try {
+        await api('/api/publish/token', { method: 'DELETE' });
+        toast('认证令牌已清除。');
+        if (mounted()) await renderPublish({ page, bindCommon });
+      } catch (error) {
+        toast(error.message);
+      }
+    };
+  }
+
   const progressBox = $('#pub-progress');
   const mounted = () => state.view === 'publish' && $('#pub-progress') === progressBox;
   const setBusy = (busy) => {
@@ -79,7 +132,7 @@ export async function renderPublish({ page, bindCommon }) {
     $('#pub-msg').disabled = busy;
     if (!busy) {
       $('#pub-force').dataset.armed = '';
-      $('#pub-force').textContent = '⚠ 首次上线（强制替换）';
+      $('#pub-force').textContent = '强制替换';
     }
   };
 

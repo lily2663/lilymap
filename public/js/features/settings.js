@@ -192,11 +192,11 @@ export async function renderSettings({ page, bindCommon, refresh }) {
   $('#main').innerHTML =
     page(
       '博客设置',
-      '全站通用配置中心：支持实时检索、按分组快速跳转与原子保存。',
+      '',
       '<button class="btn primary" id="save-settings-top" type="button">保存设置</button>',
     ) +
     syntaxWarning +
-    `<div class="settings-toolbar"><input id="settings-filter" type="search" class="settings-filter" placeholder="搜索设置项名称或说明（如：日间、模糊、圆角、RSS、天气）…" autocomplete="off"><div class="settings-toolbar__actions"><button type="button" class="btn" id="settings-expand-all">展开全部</button><button type="button" class="btn" id="settings-collapse-all">收起全部</button></div><div class="settings-jump-pills">${jumpPills}<button type="button" class="settings-jump-pill" data-jump-sec="menus">导航菜单</button></div></div>` +
+    `<div class="settings-toolbar"><input id="settings-filter" type="search" class="settings-filter" placeholder="搜索设置项…" autocomplete="off"><div class="settings-toolbar__actions"><button type="button" class="btn" id="settings-expand-all">展开全部</button><button type="button" class="btn" id="settings-collapse-all">收起全部</button></div><div class="settings-jump-pills">${jumpPills}<button type="button" class="settings-jump-pill" data-jump-sec="menus">导航菜单</button></div></div>` +
     `<div class="settings">${sections}
       <details data-settings-sec="menus"><summary>导航菜单</summary><div id="menus"></div>${menusLocked ? `<p class="muted">当前 menus.main 使用了无法安全定位的写法（${esc(data.menusMode.reason || '未知')}），菜单编辑已停用，请用“高级配置”修改。</p>` : ''}
       <p><button class="btn" id="add-menu" type="button" ${menusLocked ? 'disabled' : ''}>添加菜单</button></p></details>

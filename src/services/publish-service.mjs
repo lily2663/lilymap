@@ -57,6 +57,48 @@ export function createPublishService({
     return exists(tokenFile);
   }
 
+  async function tokenMeta() {
+    if (!(await exists(tokenFile))) return { present: false, updatedAt: null };
+    try {
+      const stat = await fs.stat(tokenFile);
+      return { present: true, updatedAt: stat.mtime.toISOString() };
+    } catch {
+      return { present: true, updatedAt: null };
+    }
+  }
+
+  async function deleteToken() {
+    await fs.rm(tokenFile, { force: true });
+    return { tokenPresent: false };
+  }
+
+  async function verifyToken() {
+    if (!(await exists(tokenFile))) {
+      return { valid: false, message: '尚未配置认证令牌（.token）。' };
+    }
+    const token = (await fs.readFile(tokenFile, 'utf8')).trim();
+    if (!token) return { valid: false, message: '本地 .token 文件为空。' };
+    const targetRemote = await remote();
+    const targetBranch = await branch();
+    if (!validBlogRemote(targetRemote)) {
+      return { valid: false, message: '尚未设置有效的 GitHub 仓库地址。' };
+    }
+    await ensureRemote(targetRemote);
+    const authConfig = [[`url.https://oauth2:${token}@github.com/.insteadOf`, 'https://github.com/']];
+    const probe = await gitNetwork(['ls-remote', 'github', `refs/heads/${targetBranch}`], authConfig);
+    if (probe.code !== 0) {
+      return { valid: false, remote: targetRemote, branch: targetBranch, message: safeGitFailure(probe, token) };
+    }
+    const sha = probe.stdout.trim().split(/\s+/)[0] || '';
+    return {
+      valid: true,
+      remote: targetRemote,
+      branch: targetBranch,
+      remoteHead: sha ? sha.slice(0, 7) : '',
+      message: sha ? `令牌有效，已连通 ${targetBranch} (${sha.slice(0, 7)})` : `令牌有效，已连通目标仓库（远程分支 ${targetBranch} 尚为空）`,
+    };
+  }
+
   async function saveToken(value) {
     const token = validatePublishToken(value);
     if (!token) throw validationError('令牌格式无效：应为只含字母、数字或下划线的 20–2048 个字符。');
@@ -194,5 +236,5 @@ export function createPublishService({
     };
   }
 
-  return { remote, branch, tokenPresent, saveToken, setTarget, publishToBlog };
+  return { remote, branch, tokenPresent, tokenMeta, saveToken, deleteToken, verifyToken, setTarget, publishToBlog };
 }

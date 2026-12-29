@@ -44,12 +44,16 @@ export function createPublishRoutes({
         const ahead = await git(['rev-list', '--count', 'HEAD', '--not', '--remotes=github']);
         commitsAhead = ahead.stdout.trim() || '0';
       } catch {}
+      const meta = typeof publishService.tokenMeta === 'function'
+        ? await publishService.tokenMeta()
+        : { present: await publishService.tokenPresent(), updatedAt: null };
       send(res, 200, {
         allowedRemote: targetRemote.replace(/\.git$/, ''),
         allowedBranch: await publishService.branch(),
         remote: remote.code === 0 ? remote.stdout.trim() : '',
         remoteOk,
-        tokenPresent: await publishService.tokenPresent(),
+        tokenPresent: meta.present,
+        tokenUpdatedAt: meta.updatedAt,
         systemProxyDetected: Boolean(await systemGitProxy()),
         workflowPresent: await exists(path.join(repoRoot, '.github', 'workflows', 'hugo.yaml')),
         branch: (await git(['branch', '--show-current'])).stdout.trim(),
@@ -85,6 +89,28 @@ export function createPublishRoutes({
         send(res, 200, { ok: true, ...(await publishService.saveToken(request.token)) });
       } catch (error) {
         fail(res, Number.isInteger(error.statusCode) ? error.statusCode : 500, error.message || '无法保存认证令牌。');
+      }
+      return true;
+    }
+
+    if (req.method === 'DELETE' && pathname === '/api/publish/token') {
+      if (publishState?.status === 'running') {
+        fail(res, 409, '发布进行中，暂不能清除认证令牌。');
+        return true;
+      }
+      try {
+        send(res, 200, { ok: true, ...(await publishService.deleteToken()) });
+      } catch (error) {
+        fail(res, Number.isInteger(error.statusCode) ? error.statusCode : 500, error.message || '无法清除认证令牌。');
+      }
+      return true;
+    }
+
+    if (req.method === 'POST' && pathname === '/api/publish/token/verify') {
+      try {
+        send(res, 200, { ok: true, ...(await publishService.verifyToken()) });
+      } catch (error) {
+        fail(res, Number.isInteger(error.statusCode) ? error.statusCode : 500, error.message || '令牌验证失败。');
       }
       return true;
     }
