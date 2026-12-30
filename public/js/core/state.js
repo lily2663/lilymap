@@ -3,6 +3,7 @@ export const allowedViews = new Set([
   'articles',
   'drawers',
   'friends',
+  'games',
   'profile',
   'import',
   'resources',

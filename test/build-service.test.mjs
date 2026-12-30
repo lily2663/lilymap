@@ -249,3 +249,26 @@ test('diagnostic tails stay bounded in bytes without breaking UTF-8 characters',
   assert.ok(!output.includes('\ufffd'));
   assert.equal(service.snapshot().output, output);
 });
+
+test('strict build option passes --panicOnWarning to Hugo while normal build omits it', async () => {
+  const calls = [];
+  const service = createBuildService({
+    repoRoot: '/tmp/blog',
+    hugoExecutable: 'hugo',
+    processRunner: {
+      run: async (command, args) => {
+        calls.push({ command, args });
+        return { code: 0, output: 'ok' };
+      },
+    },
+  });
+
+  await service.runBuild(true, 'manual');
+  await service.runBuild(true, 'strict-check', { strict: true });
+
+  assert.equal(calls.length, 2);
+  assert.ok(calls[0].args.includes('--minify'));
+  assert.ok(!calls[0].args.includes('--panicOnWarning'));
+  assert.ok(calls[1].args.includes('--minify'));
+  assert.ok(calls[1].args.includes('--panicOnWarning'));
+});

@@ -32,7 +32,6 @@ import { describeArticle, explicitDescription, explicitSummary, isProtectedFront
 import { EMPTY_SITE_SHARE_CONTEXT, explicitShareImage, resolveShareImage } from './src/domain/share-image.mjs';
 import { parseToml } from './src/domain/toml.mjs';
 import { decryptProtectedBody, encryptProtectedBody } from './src/domain/protected-content.mjs';
-import { isObject, parseYaml } from './src/domain/value.mjs';
 import { createHttpPrimitives } from './src/http/primitives.mjs';
 import { streamFile } from './src/http/static-files.mjs';
 import { createImportRoutes } from './src/http/routes/import-routes.mjs';
@@ -43,6 +42,9 @@ import { createPublishRoutes } from './src/http/routes/publish-routes.mjs';
 import { createLayoutModuleRoutes } from './src/http/routes/layout-module-routes.mjs';
 import { createResourceRoutes } from './src/http/routes/resource-routes.mjs';
 import { createImageOptimizationRoutes } from './src/http/routes/image-optimization-routes.mjs';
+import { createGamesAndOpenRoutes } from './src/http/routes/games-routes.mjs';
+import { createSystemRoutes } from './src/http/routes/system-routes.mjs';
+import { createDrawersRoutes } from './src/http/routes/drawers-routes.mjs';
 
 // esbuild 打包成 cjs 后 __dirname 可用；dev 模式（node 直接跑 ESM）下 __dirname 不存在，
 // 用 import.meta.url 兜底推导。
@@ -331,47 +333,6 @@ async function listPosts(changes = null) {
   return posts.sort((a, b) => String(b.lastmod || b.date || b.modifiedAt).localeCompare(String(a.lastmod || a.date || a.modifiedAt)));
 }
 
-async function readDrawers() {
-  if (!(await exists(drawersFile))) return { drawers: [], version: '' };
-  const raw = await fs.readFile(drawersFile, 'utf8');
-  const data = parseYaml(raw, '分类抽屉');
-  if (!Array.isArray(data.drawers)) throw httpError(500, '分类抽屉文件无效：drawers 必须是数组。');
-  const stat = await fs.stat(drawersFile);
-  return { drawers: data.drawers, version: versionFor(raw, stat) };
-}
-
-function validateDrawers(value, posts) {
-  if (!Array.isArray(value) || value.length > 100) throw httpError(400, '抽屉数量不能超过 100 个。');
-  const available = new Set(posts.filter((post) => post.path.startsWith('content/posts/')).map((post) => post.path));
-  const ids = new Set();
-  return value.map((drawer, index) => {
-    if (!isObject(drawer)) throw httpError(400, `第 ${index + 1} 个抽屉无效。`);
-    const id = String(drawer.id || '').trim();
-    const title = String(drawer.title || '').trim();
-    const description = String(drawer.description || '').trim();
-    if (!/^[a-z][a-z0-9-]{0,39}$/.test(id) || ids.has(id)) throw httpError(400, `第 ${index + 1} 个抽屉 ID 无效或重复。`);
-    if (!title || title.length > 60 || description.length > 200) throw httpError(400, `抽屉 ${id} 的名称或说明长度无效。`);
-    if (!Array.isArray(drawer.posts) || drawer.posts.length > 1000) throw httpError(400, `抽屉 ${id} 的文章列表无效。`);
-    if (drawer.posts.some((postPath) => typeof postPath !== 'string' || !available.has(postPath))) throw httpError(400, `抽屉 ${id} 引用了不存在的文章。请先刷新页面。`);
-    if (new Set(drawer.posts).size !== drawer.posts.length) throw httpError(400, `抽屉 ${id} 含有重复文章。`);
-    ids.add(id);
-    return { id, title, description, posts: drawer.posts };
-  });
-}
-
-async function remapDrawerPostPath(previous, next = '') {
-  if (!(await exists(drawersFile))) return;
-  const current = await readDrawers();
-  let changed = false;
-  const drawers = current.drawers.map((drawer) => {
-    const original = Array.isArray(drawer.posts) ? drawer.posts : [];
-    const posts = original.map((item) => item === previous ? next : item).filter(Boolean);
-    if (posts.length !== original.length || posts.some((item, index) => item !== original[index])) changed = true;
-    return { ...drawer, posts };
-  });
-  if (changed) await atomicWrite(drawersFile, YAML.stringify({ drawers }), { schedule: false });
-}
-
 // 构建管理：admin server 自己持有 Hugo 构建，不依赖外部 hugo server。
 const {
   scheduleBuild,
@@ -547,6 +508,15 @@ const resourceRoutes = createResourceRoutes({
 });
 const imageOptimization = createImageOptimizationService({ repoRoot, scheduleBuild });
 const imageOptimizationRoutes = createImageOptimizationRoutes({ readBody, send, fail, imageOptimization });
+const gamesAndOpenRoutes = createGamesAndOpenRoutes({
+  repoRoot, readBody, send, fail, exists, versionFor, atomicWrite, httpError, repoPath, relativeToRepo,
+});
+const systemRoutes = createSystemRoutes({
+  repoRoot, adminDir, readBody, send, git, cancelScheduledBuild, runBuild, createLilyMapSourceArchive,
+});
+const { handleDrawersRoutes, remapDrawerPostPath } = createDrawersRoutes({
+  drawersFile, readBody, send, fail, exists, versionFor, atomicWrite, httpError, listPosts,
+});
 
 async function handleApi(req, res, url) {
   const pathname = url.pathname;
@@ -561,11 +531,14 @@ async function handleApi(req, res, url) {
   if (await layoutModuleRoutes(req, res, url)) return;
   if (await resourceRoutes(req, res, url)) return;
   if (await imageOptimizationRoutes(req, res, url)) return;
+  if (await gamesAndOpenRoutes(req, res, url)) return;
+  if (await systemRoutes(req, res, url)) return;
+  if (await handleDrawersRoutes(req, res, url)) return;
   if (req.method === 'GET' && pathname === '/api/status') {
     const [changes, branch, head, blog, mediaTools, runtime] = await Promise.all([gitChanges(), git(['branch', '--show-current']), git(['log', '-1', '--format=%h%x00%s%x00%aI']), blogStatus(), mediaToolsStatus(), runtimeInfo.snapshot()]);
     const postCount = (await listPosts(changes)).filter((post) => post.path.startsWith('content/posts/')).length;
     return send(res, 200, {
-      apiVersion: 8,
+      apiVersion: 9,
       repoRoot,
       paths: { repository: repoRoot, content: contentRoot, static: staticRoot, siteAssets: siteAssetsRoot, public: hugoPublicRoot, publicAssetPrefix: '/assets/' },
       theme: { name: themeName, root: themeRoot, compatible: await exists(path.join(themeRoot, 'theme-config.schema.json')) },
@@ -579,21 +552,6 @@ async function handleApi(req, res, url) {
     });
   }
   if (req.method === 'GET' && pathname === '/api/posts') return send(res, 200, { posts: await listPosts() });
-  if (req.method === 'GET' && pathname === '/api/admin/export') {
-    const archive = await createLilyMapSourceArchive({ repoRoot, adminDir });
-    res.writeHead(200, { 'content-type': 'application/gzip', 'content-disposition': 'attachment; filename="lilymap-source.tar.gz"', 'content-length': archive.length, 'cache-control': 'no-store' });
-    res.end(archive);
-    return;
-  }
-  if (req.method === 'GET' && pathname === '/api/drawers') return send(res, 200, await readDrawers());
-  if (req.method === 'PUT' && pathname === '/api/drawers') {
-    const request = JSON.parse((await readBody(req)).toString('utf8'));
-    const current = await readDrawers();
-    if (request.version !== current.version) return fail(res, 409, '抽屉已在别处修改，请刷新后重试。');
-    const drawers = validateDrawers(request.drawers, await listPosts());
-    await atomicWrite(drawersFile, YAML.stringify({ drawers }));
-    return send(res, 200, { ok: true, ...await readDrawers() });
-  }
   if (req.method === 'GET' && pathname === '/api/post') {
     const target = repoPath(url.searchParams.get('path'));
     if (!target || !(await exists(target)) || !/\.md$/i.test(target)) return fail(res, 404, '文章不存在。');
@@ -789,20 +747,6 @@ async function handleApi(req, res, url) {
     catch (error) { if (error.statusCode === 409) return fail(res, 409, error.message); throw error; }
     scheduleBuild();
     return send(res, 201, { ok: true, markdown: `![${path.parse(name).name}](${name})`, path: relativeToRepo(destination) });
-  }
-  if (req.method === 'GET' && pathname === '/api/git/diff') {
-    const target = url.searchParams.get('path');
-    const args = target && !path.isAbsolute(target) && !target.includes('..') ? ['diff', '--', target] : ['diff', '--stat'];
-    const result = await git(args); return send(res, 200, { diff: result.stdout || result.stderr, code: result.code });
-  }
-  if (req.method === 'POST' && pathname === '/api/build') {
-    cancelScheduledBuild();
-    const result = await runBuild(true, 'manual');
-    return send(res, result.code === 0 ? 200 : 500, {
-      ok: result.code === 0,
-      error: result.code === 0 ? undefined : 'Hugo 构建失败。',
-      ...result,
-    });
   }
   return fail(res, 404, '未知 API。');
 }

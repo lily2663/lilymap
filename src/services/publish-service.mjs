@@ -83,7 +83,16 @@ export function createPublishService({
     if (!validBlogRemote(targetRemote)) {
       return { valid: false, message: '尚未设置有效的 GitHub 仓库地址。' };
     }
-    await ensureRemote(targetRemote);
+    try {
+      await ensureRemote(targetRemote);
+    } catch (error) {
+      return {
+        valid: false,
+        remote: targetRemote,
+        branch: targetBranch,
+        message: error?.message || 'Git 远程配置异常。',
+      };
+    }
     const authConfig = [[`url.https://oauth2:${token}@github.com/.insteadOf`, 'https://github.com/']];
     const probe = await gitNetwork(['ls-remote', 'github', `refs/heads/${targetBranch}`], authConfig);
     if (probe.code !== 0) {

@@ -17,10 +17,25 @@ export async function renderPublish({ page, bindCommon }) {
   const card = (value, label) => {
     const on = value === true;
     const className = value === false ? 'danger' : '';
-    return `<div><b class="${className}">${label}</b><small>${on ? '已就绪' : value === false ? '未就绪' : value}</small></div>`;
+    return `<div><b class="${className}" title="${label}">${label}</b><small>${on ? '已就绪' : value === false ? '未就绪' : value}</small></div>`;
   };
 
   const tokenUpdated = s.tokenUpdatedAt ? new Date(s.tokenUpdatedAt).toLocaleString('zh-CN') : '';
+  if (state.status) state.status.changes = s.changes;
+  const navBadge = $('#publish-nav-badge');
+  if (navBadge) {
+    navBadge.hidden = chg <= 0;
+    navBadge.textContent = chg > 99 ? '99+' : String(chg);
+  }
+  const changeRows = s.changes.length
+    ? `<div class="change-list" id="pub-change-list">${s.changes
+        .map(
+          (x) =>
+            `<button type="button" class="change-row" data-diff-path="${esc(x.path)}" data-diff-status="${esc(x.status)}"><span class="change-status">${esc(x.status)}</span><span class="change-path">${esc(x.path)}</span><span class="change-hint">查看 Diff</span></button>`,
+        )
+        .join('')}</div><div class="change-diff" id="pub-diff-panel" hidden><div class="change-diff__head"><strong id="pub-diff-title"></strong><button type="button" class="btn mini" id="pub-diff-close">收起</button></div><pre class="path" id="pub-diff-body"></pre></div>`
+    : '<p class="muted" style="margin:0">工作区干净</p>';
+
   $('#main').innerHTML =
     page(
       '发布上线',
@@ -28,11 +43,107 @@ export async function renderPublish({ page, bindCommon }) {
       '<button class="btn" id="pub-refresh">刷新状态</button>',
     ) +
     `<section class="section"><div class="status">${card(ok, '状态')}${card(s.remoteOk, esc(s.allowedRemote.replace(/^https:\/\/github\.com\//, '')))}${card(s.tokenPresent, 'Token')}${card(s.systemProxyDetected ? '代理' : '直连', '网络')}${card(s.workflowPresent, 'Actions')}${card(esc(s.branch), '分支')}${card(chg + ' 项', '变更')}</div></section>` +
-    `<section class="section"><h2>发布</h2><label class="field"><span>提交信息（可选）</span><input id="pub-msg" placeholder="chore: publish blog updates"></label><p><button class="btn primary" id="pub-go">发布</button> <button class="btn danger" id="pub-force">强制替换</button></p><div class="publish-progress" id="pub-progress" role="status" aria-live="polite" aria-atomic="true" hidden><div class="publish-progress__head"><b id="pub-stage">正在准备发布</b><span id="pub-percent">0%</span></div><div class="publish-progress__track" id="pub-track" role="progressbar" aria-label="发布进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i class="publish-progress__bar" id="pub-bar"></i></div><p id="pub-detail">正在连接发布服务…</p></div></section>` +
-    `<section class="section"><h2>待推送变更</h2><pre class="path">${esc(s.changes.map((x) => x.status.padEnd(3) + ' ' + x.path).join('\n') || '工作区干净')}</pre></section>` +
+    `<section class="section"><h2>发布</h2><label class="field"><span>提交信息（可选）</span><input id="pub-msg" placeholder="chore: publish blog updates"></label><p class="publish-actions"><button class="btn primary" id="pub-go">发布</button> <button class="btn" id="pub-strict-check" type="button">严格校验</button> <button class="btn danger" id="pub-force">强制替换</button></p><div class="strict-check-box" id="pub-check-output" hidden></div><div class="publish-progress" id="pub-progress" role="status" aria-live="polite" aria-atomic="true" hidden><div class="publish-progress__head"><b id="pub-stage">正在准备发布</b><span id="pub-percent">0%</span></div><div class="publish-progress__track" id="pub-track" role="progressbar" aria-label="发布进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i class="publish-progress__bar" id="pub-bar"></i></div><p id="pub-detail">正在连接发布服务…</p></div></section>` +
+    `<section class="section"><h2>待推送变更${chg ? ` · ${chg} 项` : ''}</h2>${changeRows}</section>` +
     `<div class="publish-setup"><section class="section feature-card"><div class="token-card__head"><h2>令牌管理</h2><span class="state-chip ${s.tokenPresent ? 'state-chip--ok' : ''}">${s.tokenPresent ? `已配置${tokenUpdated ? ` · ${esc(tokenUpdated)}` : ''}` : '未配置'}</span></div><label class="field"><span>GitHub Token</span><div class="token-input-row"><input id="pub-token" type="password" autocomplete="new-password" spellcheck="false" placeholder="粘贴新令牌（保存至本机 .token，不入库）"><button class="btn" id="pub-token-eye" type="button">显示</button></div></label><div class="token-actions"><button class="btn primary" id="pub-token-save" type="button">保存令牌</button><button class="btn" id="pub-token-verify" type="button" ${s.tokenPresent ? '' : 'disabled'}>测试连通</button><button class="btn danger" id="pub-token-delete" type="button" ${s.tokenPresent ? '' : 'disabled'}>清除令牌</button></div><p class="token-verify-result" id="pub-token-status" role="status" aria-live="polite"></p></section><section class="section feature-card"><div class="token-card__head"><h2>仓库目标</h2></div><label class="field"><span>GitHub 仓库地址</span><input id="pub-target" value="${esc(s.allowedRemote)}" placeholder="https://github.com/owner/repo.git" autocomplete="off" spellcheck="false"></label><label class="field"><span>目标分支</span><input id="pub-branch" value="${esc(s.allowedBranch || 'main')}" autocomplete="off" spellcheck="false" placeholder="main"></label><div class="token-actions"><button class="btn" id="pub-target-save" type="button">保存目标</button></div></section></div>`;
 
   bindCommon();
+
+  const progressBox = $('#pub-progress');
+  const mounted = () => state.view === 'publish' && $('#pub-progress') === progressBox;
+  const setBusy = (busy) => {
+    if (!mounted()) return;
+    $('#pub-go').disabled = busy;
+    $('#pub-force').disabled = busy;
+    $('#pub-msg').disabled = busy;
+    const strictCheckBtn = $('#pub-strict-check');
+    if (strictCheckBtn) strictCheckBtn.disabled = busy;
+    if (!busy) {
+      $('#pub-force').dataset.armed = '';
+      $('#pub-force').textContent = '强制替换';
+    }
+  };
+
+  // Click any changed file to inspect its Git diff inline
+  let activeDiffPath = '';
+  const diffPanel = $('#pub-diff-panel');
+  const diffTitle = $('#pub-diff-title');
+  const diffBody = $('#pub-diff-body');
+  $('#pub-diff-close')?.addEventListener?.('click', () => {
+    activeDiffPath = '';
+    if (diffPanel) diffPanel.hidden = true;
+    (document.querySelectorAll?.('.change-row.on') || []).forEach((el) => el.classList.remove('on'));
+  });
+  (document.querySelectorAll?.('[data-diff-path]') || []).forEach((rowBtn) => {
+    rowBtn.onclick = async () => {
+      const filePath = rowBtn.dataset.diffPath;
+      const status = rowBtn.dataset.diffStatus || '';
+      if (activeDiffPath === filePath && diffPanel && !diffPanel.hidden) {
+        activeDiffPath = '';
+        diffPanel.hidden = true;
+        rowBtn.classList.remove('on');
+        return;
+      }
+      activeDiffPath = filePath;
+      (document.querySelectorAll?.('.change-row.on') || []).forEach((el) => el.classList.remove('on'));
+      rowBtn.classList.add('on');
+      if (diffPanel && diffTitle && diffBody) {
+        diffPanel.hidden = false;
+        diffTitle.textContent = `${status} ${filePath}`;
+        diffBody.textContent = '读取 Diff 中…';
+        try {
+          const res = await api('/api/git/diff?path=' + encodeURIComponent(filePath), { silentProgress: true });
+          if (activeDiffPath !== filePath) return;
+          diffBody.textContent = res.diff || (status.includes('?') ? '新增未跟踪文件（推送时将随本次提交纳入）。' : '暂无文本差异（可能为二进制文件或仅权限变更）。');
+        } catch (error) {
+          if (activeDiffPath !== filePath) return;
+          diffBody.textContent = `无法读取 Diff：${error.message}`;
+        }
+      }
+    };
+  });
+
+  // Strict pre-publish Hugo build (--gc --minify --panicOnWarning)
+  const strictBtn = $('#pub-strict-check');
+  const checkBox = $('#pub-check-output');
+  if (strictBtn) {
+    strictBtn.onclick = async () => {
+      if (!mounted() || strictBtn.disabled) return;
+      setBusy(true);
+      strictBtn.textContent = '校验中…';
+      if (checkBox) {
+        checkBox.hidden = false;
+        checkBox.className = 'strict-check-box';
+        checkBox.innerHTML = '<span>正在执行严格构建（--gc --minify --panicOnWarning）…</span>';
+      }
+      try {
+        const res = await api('/api/build', {
+          method: 'POST',
+          body: JSON.stringify({ strict: true }),
+          progressLabel: '正在执行发布前严格校验',
+        });
+        if (!mounted()) return;
+        if (checkBox) {
+          checkBox.className = 'strict-check-box is-ok';
+          checkBox.innerHTML = `<strong>✓ 严格校验通过（0 警告、0 报错）</strong>${res.output ? `<pre class="path">${esc(res.output.trim())}</pre>` : ''}`;
+        }
+        toast('严格校验通过，可以放心发布。');
+      } catch (error) {
+        if (!mounted()) return;
+        const output = error.details?.output || error.message;
+        if (checkBox) {
+          checkBox.className = 'strict-check-box is-err';
+          checkBox.innerHTML = `<strong>✕ 严格校验未通过</strong><pre class="path">${esc(output)}</pre>`;
+        }
+        toast('严格校验未通过，请先修复报错。');
+      } finally {
+        if (mounted()) {
+          setBusy(false);
+          strictBtn.textContent = '严格校验';
+        }
+      }
+    };
+  }
   $('#pub-refresh').onclick = async () => {
     const button = $('#pub-refresh');
     button.disabled = true;
@@ -123,19 +234,6 @@ export async function renderPublish({ page, bindCommon }) {
     };
   }
 
-  const progressBox = $('#pub-progress');
-  const mounted = () => state.view === 'publish' && $('#pub-progress') === progressBox;
-  const setBusy = (busy) => {
-    if (!mounted()) return;
-    $('#pub-go').disabled = busy;
-    $('#pub-force').disabled = busy;
-    $('#pub-msg').disabled = busy;
-    if (!busy) {
-      $('#pub-force').dataset.armed = '';
-      $('#pub-force').textContent = '强制替换';
-    }
-  };
-
   const showProgress = (job) => {
     if (!job || !mounted()) return;
     const progress = Math.max(0, Math.min(100, Number(job.progress) || 0));
@@ -170,6 +268,9 @@ export async function renderPublish({ page, bindCommon }) {
         if (job.status !== 'running') {
           setBusy(false);
           toast(job.status === 'complete' ? '发布完成，GitHub Actions 正在构建。' : `发布失败：${job.error || '未知错误'}`);
+          if (job.status === 'complete' && tracking()) {
+            try { await renderPublish({ page, bindCommon }); } catch {}
+          }
           return;
         }
       } catch (error) {

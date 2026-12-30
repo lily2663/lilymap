@@ -207,7 +207,11 @@ test('publish: a lost start response stays locked until a status refresh confirm
   const progress = deferred();
   let statusCalls = 0;
   h.api = (url) => {
-    if (url === '/api/publish/status') return Promise.resolve(publishStatus(++statusCalls === 1 ? null : runningJob));
+    if (url === '/api/publish/status') {
+      statusCalls += 1;
+      const job = statusCalls === 1 ? null : statusCalls === 2 ? runningJob : { ...runningJob, status: 'complete', progress: 100 };
+      return Promise.resolve(publishStatus(job));
+    }
     if (url === '/api/publish') return Promise.reject(Error('Start response disconnected'));
     if (url.startsWith('/api/publish/progress')) return progress.promise;
     throw Error('Unexpected request');
@@ -272,4 +276,71 @@ test('appearance: selections made while saving remain dirty and duplicate saves 
   await h.fireTimer();
   assert.match(button.textContent, /有修改/);
   assert.equal(button.disabled, false);
+});
+
+test('publish: syncs state.status.changes and refreshes publish view when job completes', async () => {
+  const h = featureHarness('publish');
+  h.state.status = { changes: [{ status: 'M', path: 'old.md' }] };
+  const progress = deferred();
+  let statusCalls = 0;
+  h.api = (url) => {
+    if (url === '/api/publish/status') {
+      statusCalls += 1;
+      if (statusCalls === 1) {
+        return Promise.resolve({
+          ...publishStatus(runningJob),
+          changes: [{ status: 'M', path: 'data/games.yaml' }],
+        });
+      }
+      return Promise.resolve({
+        ...publishStatus({ ...runningJob, status: 'complete', progress: 100 }),
+        changes: [],
+      });
+    }
+    if (url.startsWith('/api/publish/progress')) return progress.promise;
+    throw Error('Unexpected request');
+  };
+
+  await h.render();
+  assert.deepEqual(h.state.status.changes, [{ status: 'M', path: 'data/games.yaml' }]);
+  assert.equal(h.elements.get('pub-strict-check').disabled, true);
+
+  progress.resolve({ ...runningJob, status: 'complete', progress: 100 });
+  await settled();
+  assert.equal(statusCalls, 2);
+  assert.deepEqual(h.state.status.changes, []);
+  assert.equal(h.elements.get('pub-strict-check').disabled, false);
+  assert.equal(h.elements.get('pub-go').disabled, false);
+});
+
+test('publish: strict check displays details.output on failure and mutually disables publish controls', async () => {
+  const h = featureHarness('publish');
+  const buildReq = deferred();
+  h.api = (url) => {
+    if (url === '/api/publish/status') return Promise.resolve(publishStatus());
+    if (url === '/api/build') return buildReq.promise;
+    throw Error('Unexpected request');
+  };
+
+  await h.render();
+  const checkBtn = h.elements.get('pub-strict-check');
+  const running = checkBtn.onclick();
+  assert.equal(checkBtn.disabled, true);
+  assert.equal(h.elements.get('pub-go').disabled, true);
+  assert.equal(h.elements.get('pub-force').disabled, true);
+
+  // Duplicate click while busy should be ignored
+  await checkBtn.onclick();
+  assert.equal(h.requests.filter(([url]) => url === '/api/build').length, 1);
+
+  const err = Object.assign(new Error('严格构建校验未通过（--panicOnWarning）。'), {
+    details: { output: 'WARN 2026/01/01 deprecated feature in shortcode' },
+  });
+  buildReq.reject(err);
+  await running;
+
+  assert.equal(checkBtn.disabled, false);
+  assert.equal(h.elements.get('pub-go').disabled, false);
+  assert.equal(h.elements.get('pub-force').disabled, false);
+  assert.match(h.elements.get('pub-check-output').innerHTML, /deprecated feature in shortcode/);
 });

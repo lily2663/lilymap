@@ -76,10 +76,10 @@ export function createBuildService({
     }, delay);
   }
 
-  async function execute(minify) {
+  async function execute(minify, strict = false) {
     const args = minify
-      ? ['--gc', '--minify', '--cacheDir', path.join(repoRoot, '.cache', 'hugo')]
-      : ['--cacheDir', path.join(repoRoot, '.cache', 'hugo')];
+      ? ['--gc', '--minify', ...(strict ? ['--panicOnWarning'] : []), '--cacheDir', path.join(repoRoot, '.cache', 'hugo')]
+      : [...(strict ? ['--panicOnWarning'] : []), '--cacheDir', path.join(repoRoot, '.cache', 'hugo')];
 
     const result = await runner.run(hugoExecutable, args, {
       cwd: repoRoot,
@@ -117,7 +117,7 @@ export function createBuildService({
 
     let result;
     try {
-      result = await execute(request.minify);
+      result = await execute(request.minify, request.strict === true);
     } catch (error) {
       result = { code: 1, output: error?.message || 'Hugo 构建过程异常。' };
     }
@@ -136,11 +136,12 @@ export function createBuildService({
     void drain();
   }
 
-  function runBuild(minify = false, trigger = 'manual') {
+  function runBuild(minify = false, trigger = 'manual', options = {}) {
     // An explicit build includes all changes that prompted the pending auto-build.
     cancelScheduledBuild();
+    const strict = options?.strict === true;
     const task = new Promise((resolve) => {
-      requests.push({ minify, trigger, resolve, queuedAt: new Date().toISOString() });
+      requests.push({ minify, strict, trigger, resolve, queuedAt: new Date().toISOString() });
     });
     void drain();
     return task;

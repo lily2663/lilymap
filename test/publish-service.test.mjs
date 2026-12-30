@@ -139,3 +139,32 @@ test('publish keeps a failed result when remote does not match local HEAD after 
     /push 失败：sanitized failure/,
   );
 });
+
+test('verifyToken returns valid:false instead of throwing when github remote mismatches local target', async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lilymap-verify-mismatch-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  await fsp.writeFile(path.join(root, '.token'), 'ghp_123456789012345678901234567890\n');
+  await fsp.writeFile(
+    path.join(root, '.lilymap-local.json'),
+    JSON.stringify({ publishRemote: 'https://github.com/lily/expected.git', publishBranch: 'main' }),
+  );
+
+  const service = createPublishService({
+    repoRoot: root,
+    trashRoot: path.join(root, '.admin-trash'),
+    exists: async (target) => fsp.access(target).then(() => true).catch(() => false),
+    atomicWrite: async (target, content) => fsp.writeFile(target, content),
+    git: async (args) => {
+      if (args.join(' ') === 'remote get-url github') {
+        return { code: 0, stdout: 'https://github.com/other/repo.git\n', stderr: '' };
+      }
+      throw new Error(`unexpected git call: ${args.join(' ')}`);
+    },
+    gitNetwork: async () => { throw new Error('should not contact network on remote mismatch'); },
+    safeGitFailure: () => 'git failed',
+  });
+
+  const result = await service.verifyToken();
+  assert.equal(result.valid, false);
+  assert.match(result.message, /github 远程与 LilyMap 发布目标不一致/);
+});
